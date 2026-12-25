@@ -115,6 +115,7 @@ let updatedAt = 0;
 let selected = new Set();
 let $emptyEl = null;
 let noticeTimer = null;
+let alertHideTimer = null;
 let searchTimer = null;
 let finishTimer = null;
 
@@ -213,23 +214,40 @@ function clearAlertTimer() {
   }
 }
 
+// 重播一次 CSS 入场动画：先摘掉类名再强制一次重排，动画才会从头开始
+function replayAnimation(el, cls) {
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+
 function showAlert(msg) {
   clearAlertTimer();
+  if (alertHideTimer) {
+    clearTimeout(alertHideTimer);
+    alertHideTimer = null;
+  }
   $alert.classList.remove('is-info');
   $alert.classList.add('is-error');
   $alertIcon.innerHTML = ICON.warn;
   $alertText.textContent = msg;
-  $alert.classList.remove('is-hidden');
+  $alert.classList.remove('is-hidden', 'is-leaving');
+  replayAnimation($alert, 'is-entering');
 }
 
 // 轻量信息提示，2 秒后自动消失（不抢占用户的错误提示）
 function showNotice(msg) {
   clearAlertTimer();
+  if (alertHideTimer) {
+    clearTimeout(alertHideTimer);
+    alertHideTimer = null;
+  }
   $alert.classList.remove('is-error');
   $alert.classList.add('is-info');
   $alertIcon.innerHTML = ICON.info;
   $alertText.textContent = msg;
-  $alert.classList.remove('is-hidden');
+  $alert.classList.remove('is-hidden', 'is-leaving');
+  replayAnimation($alert, 'is-entering');
   noticeTimer = setTimeout(() => {
     if ($alert.classList.contains('is-info')) hideAlert();
   }, 2000);
@@ -237,7 +255,25 @@ function showNotice(msg) {
 
 function hideAlert() {
   clearAlertTimer();
-  $alert.classList.add('is-hidden');
+  if ($alert.classList.contains('is-hidden')) return;
+  $alert.classList.remove('is-entering');
+  $alert.classList.add('is-leaving');
+
+  const finish = () => {
+    if (alertHideTimer) {
+      clearTimeout(alertHideTimer);
+      alertHideTimer = null;
+    }
+    $alert.classList.add('is-hidden');
+    $alert.classList.remove('is-leaving');
+  };
+  $alert.addEventListener('animationend', function onEnd(e) {
+    if (e.target !== $alert) return;
+    $alert.removeEventListener('animationend', onEnd);
+    finish();
+  });
+  // 兜底：动画事件没来时也要收尾，不能把提示条留在屏幕上
+  alertHideTimer = setTimeout(finish, 300);
 }
 
 // ---- 进度条 ----
@@ -246,7 +282,8 @@ function showProgress(stage, current, total, eta) {
   $statusStage.textContent = stage;
   $statusCount.textContent = eta ? `${current}/${total} · ${eta}` : `${current}/${total}`;
   const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0;
-  $progressFill.style.width = `${pct}%`;
+  // 用 transform 推进，避免每帧触发布局重排
+  $progressFill.style.transform = `scaleX(${pct / 100})`;
   $progressBar.setAttribute('aria-valuenow', String(pct));
 }
 
@@ -256,8 +293,8 @@ function showIndeterminateProgress(stage, note) {
   $statusBar.classList.add('is-indeterminate');
   $statusStage.textContent = stage;
   $statusCount.textContent = note || '';
-  // 清掉 inline width，让 CSS 的往复动画接管
-  $progressFill.style.removeProperty('width');
+  // 清掉 inline transform，让 CSS 的往复动画接管
+  $progressFill.style.removeProperty('transform');
   $progressBar.removeAttribute('aria-valuenow');
 }
 
@@ -266,7 +303,7 @@ function hideProgress() {
   finishTimer = null;
   $statusBar.classList.add('is-hidden');
   $statusBar.classList.remove('is-indeterminate', 'is-fading');
-  $progressFill.style.width = '0%';
+  $progressFill.style.transform = 'scaleX(0)';
   $progressBar.setAttribute('aria-valuenow', '0');
 }
 
@@ -274,7 +311,7 @@ function hideProgress() {
 function finishProgress() {
   clearTimeout(finishTimer);
   $statusBar.classList.remove('is-indeterminate');
-  $progressFill.style.width = '100%';
+  $progressFill.style.transform = 'scaleX(1)';
   $progressBar.setAttribute('aria-valuenow', '100');
   finishTimer = setTimeout(() => {
     $statusBar.classList.add('is-fading');
@@ -287,7 +324,12 @@ function finishProgress() {
 function setBusy(busy) {
   $btn.disabled = busy;
   $btn.classList.toggle('is-spinning', busy);
+  // 查询中用「停止」替换「刷新」（刷新此时也不可用）：按钮数不变，品牌标题不会被挤到截断
+  $btn.classList.toggle('is-hidden', busy);
   $cancelBtn.classList.toggle('is-hidden', !busy);
+  // 查询进行中不允许再发起一次查询：否则两个任务会并发，列表与统计会串台
+  $uidSaveBtn.disabled = busy;
+  $uidSaveBtn.textContent = busy ? '查询中…' : '保存并查询';
   $bulkOpen.disabled = busy;
   $bulkCopy.disabled = busy;
   $bulkUnfollow.disabled = busy;
@@ -342,14 +384,16 @@ function buildItem(item) {
   // 停更等级配色由所属分组的 --level-color 继承而来，节点跨组移动后自动跟随
   li.className = 'up-item';
   li.dataset.mid = item.mid;
-  li.tabIndex = 0;
+  // 列表整体只占一个 Tab 停靠点，具体哪一行可 Tab 由行导航统一管理
+  li.tabIndex = -1;
   li.setAttribute('role', 'button');
   li.title = `打开 ${item.name} 的主页`;
 
   const openProfile = () => chrome.tabs.create({ url: `https://space.bilibili.com/${item.mid}` });
   li.addEventListener('click', openProfile);
   li.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
+    // Space 留给"勾选"，由列表级键盘导航统一处理
+    if (e.key === 'Enter') {
       e.preventDefault();
       openProfile();
     }
@@ -359,6 +403,7 @@ function buildItem(item) {
   check.type = 'checkbox';
   check.className = 'up-check';
   check.checked = selected.has(item.mid);
+  check.tabIndex = -1;
   check.setAttribute('aria-label', `选择 ${item.name}`);
   check.addEventListener('click', (e) => e.stopPropagation());
   check.addEventListener('change', () => {
@@ -385,14 +430,12 @@ function buildItem(item) {
   name.textContent = item.name;
   nameRow.appendChild(name);
 
-  if (isNoDynamicItem(item)) {
-    addTag(nameRow, '无公开动态', 'tag-muted', '该 UP 主没有任何公开动态，无法判断停更时长');
-  } else if (item.error) {
-    addTag(nameRow, '查询失败', 'tag-warn');
-  } else {
+  // 「无公开动态」「查询失败」由所在分组头说明，行内不再重复挂标签
+  if (!isNoDynamicItem(item) && !item.error) {
     if (item.type) addTag(nameRow, item.type, 'tag-type');
     if (item.isTop) addTag(nameRow, '置顶', 'tag-pin');
-    if (item.polluted) addTag(nameRow, '可能不准', 'tag-warn', '数据来自 upstat 兜底接口，可能被置顶视频覆盖');
+    // 「可能不准」是数据来源的说明，不是失败：与内容类型标签一样保持中性，靠提示说明原因
+    if (item.polluted) addTag(nameRow, '可能不准', 'tag-muted', '数据来自 upstat 兜底接口，可能被置顶视频覆盖');
   }
   info.appendChild(nameRow);
 
@@ -432,6 +475,7 @@ function buildItem(item) {
   const rowRefresh = document.createElement('button');
   rowRefresh.type = 'button';
   rowRefresh.className = 'up-refresh';
+  rowRefresh.tabIndex = -1;
   rowRefresh.title = `重新查询 ${item.name}`;
   rowRefresh.setAttribute('aria-label', `重新查询 ${item.name}`);
   rowRefresh.innerHTML = ICON.reload;
@@ -443,6 +487,57 @@ function buildItem(item) {
 
   return li;
 }
+
+// ---- 列表键盘导航 ----
+// 整个列表只占一个 Tab 停靠点：↑↓ / Home / End 在行间移动，Space 勾选，Enter 打开主页。
+// 行内的勾选框与刷新按钮只对当前行可 Tab，几百行也不会产生上千个停靠点。
+let activeRow = null;
+
+function setRowInnerTabbable(row, value) {
+  const controls = row.querySelectorAll('.up-check, .up-refresh');
+  for (const el of controls) el.tabIndex = value;
+}
+
+function setActiveRow(row, focus) {
+  if (!row) return;
+  if (activeRow && activeRow !== row && activeRow.isConnected) {
+    activeRow.tabIndex = -1;
+    setRowInnerTabbable(activeRow, -1);
+  }
+  activeRow = row;
+  row.tabIndex = 0;
+  setRowInnerTabbable(row, 0);
+  if (focus) row.focus();
+}
+
+function moveActiveRow(delta) {
+  const rows = Array.from($list.querySelectorAll('.up-item'));
+  if (rows.length === 0) return;
+  const idx = activeRow && activeRow.isConnected ? rows.indexOf(activeRow) : -1;
+  let next;
+  if (delta === 'first') next = rows[0];
+  else if (delta === 'last') next = rows[rows.length - 1];
+  else next = rows[Math.min(rows.length - 1, Math.max(0, (idx === -1 ? 0 : idx) + delta))];
+  if (next) setActiveRow(next, true);
+}
+
+$list.addEventListener('keydown', (e) => {
+  const row = e.target.closest('.up-item');
+  if (!row) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); moveActiveRow(1); return; }
+  if (e.key === 'ArrowUp') { e.preventDefault(); moveActiveRow(-1); return; }
+  if (e.key === 'Home') { e.preventDefault(); moveActiveRow('first'); return; }
+  if (e.key === 'End') { e.preventDefault(); moveActiveRow('last'); return; }
+  // Space 勾选当前行（焦点在勾选框上时交给它自己处理）
+  if ((e.key === ' ' || e.key === 'Spacebar') && e.target === row) {
+    e.preventDefault();
+    const check = row.querySelector('.up-check');
+    if (check) {
+      check.checked = !check.checked;
+      check.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+});
 
 // ---- 分组容器 ----
 // 一次性按 GROUPS 顺序建好全部组外壳，空组通过 is-hidden 收起
@@ -622,7 +717,8 @@ function insertIntoGroup(li, item) {
 }
 
 // 按当前分组与过滤规则同步单个 item 的 DOM
-function syncItem(item) {
+// animate：流式查询中新到的条目做一次入场动效；重排复用节点时不触发
+function syncItem(item, animate = false) {
   const existed = itemIndex.get(item.mid);
   if (existed && existed.li) {
     existed.li.remove();
@@ -636,8 +732,14 @@ function syncItem(item) {
   }
 
   const li = buildItem(item);
+  if (animate) {
+    li.classList.add('is-new');
+    li.addEventListener('animationend', () => li.classList.remove('is-new'), { once: true });
+  }
   itemIndex.set(item.mid, { item, li });
   insertIntoGroup(li, item);
+  // 列表的第一个可停靠行：跟着列表走，列表清空后自动换人
+  if (!activeRow || !activeRow.isConnected) setActiveRow(li, false);
   syncGroupShell();
 }
 
@@ -687,6 +789,7 @@ function rerenderList() {
 function resetView() {
   itemIndex.clear();
   selected.clear();
+  activeRow = null;
   buildGroupShell();
   $emptyEl = null;
   syncBulkBar();
@@ -947,17 +1050,96 @@ $bulkUnfollow.addEventListener('click', () => {
     .filter(Boolean);
   if (items.length === 0) return;
 
-  const preview = items.slice(0, 6).map(i => `· ${i.name}`).join('\n');
-  const more = items.length > 6 ? `\n…以及其他 ${items.length - 6} 个` : '';
-  $dialogBody.textContent =
-    `将取消关注以下 ${items.length} 个 UP 主：\n\n${preview}${more}\n\n` +
-    '该操作会真实修改你的 B 站关注列表，且无法一键撤销。';
-  $confirmMask.classList.remove('is-hidden');
-  $confirmOk.focus();
+  const preview = items.slice(0, 6).map((i) => i.name);
+  $dialogBody.textContent = '';
+
+  // 破坏性操作：名单要比解释句更醒目，先说清要动谁
+  const lead = document.createElement('p');
+  lead.className = 'dialog-lead';
+  lead.textContent = `将取消关注以下 ${items.length} 个 UP 主：`;
+  $dialogBody.appendChild(lead);
+
+  const nameList = document.createElement('ul');
+  nameList.className = 'dialog-list';
+  for (const name of preview) {
+    const li = document.createElement('li');
+    li.textContent = name;
+    nameList.appendChild(li);
+  }
+  if (items.length > preview.length) {
+    const more = document.createElement('li');
+    more.className = 'is-more';
+    more.textContent = `…以及其他 ${items.length - preview.length} 个`;
+    nameList.appendChild(more);
+  }
+  $dialogBody.appendChild(nameList);
+
+  const note = document.createElement('p');
+  note.className = 'dialog-note';
+  note.textContent = '该操作会真实修改你的 B 站关注列表，且无法一键撤销。';
+  $dialogBody.appendChild(note);
+
+  dialogTrigger = $bulkUnfollow;
+  openConfirmDialog();
 });
 
+// ---- 二次确认弹层：进出场可打断，关闭后焦点归还触发按钮 ----
+let dialogTrigger = null;
+let dialogHideTimer = null;
+let dialogEndHandler = null;
+
+function openConfirmDialog() {
+  // 上一次收尾还没跑完就重新打开：取消收尾，从当前状态接力
+  if (dialogEndHandler) {
+    $confirmMask.removeEventListener('animationend', dialogEndHandler);
+    dialogEndHandler = null;
+  }
+  if (dialogHideTimer) {
+    clearTimeout(dialogHideTimer);
+    dialogHideTimer = null;
+  }
+  $confirmMask.classList.remove('is-leaving');
+  $confirmMask.classList.remove('is-hidden');
+  replayAnimation($confirmMask, 'is-entering');
+  // 弹层期间锁住列表滚动，关闭后恢复
+  document.body.classList.add('has-overlay');
+  $confirmOk.focus();
+}
+
 function closeDialog() {
-  $confirmMask.classList.add('is-hidden');
+  if ($confirmMask.classList.contains('is-hidden')) return;
+  if (dialogEndHandler) {
+    $confirmMask.removeEventListener('animationend', dialogEndHandler);
+  }
+  $confirmMask.classList.remove('is-entering');
+  $confirmMask.classList.add('is-leaving');
+  document.body.classList.remove('has-overlay');
+
+  const finish = () => {
+    if (dialogHideTimer) {
+      clearTimeout(dialogHideTimer);
+      dialogHideTimer = null;
+    }
+    if (dialogEndHandler) {
+      $confirmMask.removeEventListener('animationend', dialogEndHandler);
+      dialogEndHandler = null;
+    }
+    $confirmMask.classList.add('is-hidden');
+    $confirmMask.classList.remove('is-leaving');
+    // 焦点归还触发按钮，不要掉回 BODY
+    if (dialogTrigger && document.contains(dialogTrigger) && dialogTrigger.offsetParent !== null) {
+      dialogTrigger.focus();
+    }
+    dialogTrigger = null;
+  };
+
+  dialogEndHandler = function onEnd(e) {
+    if (e.target !== $confirmMask) return; // 只认遮罩自身的动画，忽略子弹层
+    finish();
+  };
+  $confirmMask.addEventListener('animationend', dialogEndHandler);
+  // 兜底：动画事件没来（被节流、被中断）时也要收尾，不能卡在打开状态
+  dialogHideTimer = setTimeout(finish, 400);
 }
 
 $confirmCancel.addEventListener('click', closeDialog);
@@ -967,6 +1149,16 @@ $confirmMask.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$confirmMask.classList.contains('is-hidden')) closeDialog();
 });
+
+// 把取关失败项按服务器返回值归并计数：同一原因往往整批同时出现，归并后一眼能看出是什么错
+function formatUnfollowErrors(failed) {
+  const counts = new Map();
+  for (const f of failed) {
+    const reason = f.error || '未知原因';
+    counts.set(reason, (counts.get(reason) || 0) + 1);
+  }
+  return Array.from(counts, ([reason, n]) => (n > 1 ? `· ${reason}（${n} 个）` : `· ${reason}`)).join('\n');
+}
 
 $confirmOk.addEventListener('click', async () => {
   const mids = Array.from(selected);
@@ -992,8 +1184,8 @@ $confirmOk.addEventListener('click', async () => {
   finishProgress();
 
   for (const mid of resp.succeeded) removeItem(mid);
-  selected.clear();
-  // 失败项保留勾选状态，便于直接重试
+  // 失败项保留勾选便于直接重试；命中风控时本批没轮到的条目同样保留，
+  // 便于封禁解除后接着处理（removeItem 已把成功项从 selected 中移除）
   for (const f of resp.failed) selected.add(f.mid);
   syncBulkBar();
   await pruneCache(resp.succeeded);
@@ -1002,8 +1194,18 @@ $confirmOk.addEventListener('click', async () => {
 
   if (resp.failed.length === 0) {
     showNotice(`已成功取关 ${resp.succeeded.length} 个 UP 主`);
+  } else if (resp.riskHit !== null && resp.riskHit !== undefined) {
+    // 风控拦截是整个 IP 被限，重试也只会失败，给出等待与人工验证的指引
+    showAlert(
+      `取关被 B 站风控拦截：成功 ${resp.succeeded.length} 个，失败 ${resp.failed.length} 个。已停止本批剩余操作，避免继续请求加深封禁\n\n` +
+      `服务器返回：\n${formatUnfollowErrors(resp.failed)}\n\n` +
+      '请等待几十分钟到数小时后再试；期间可在 www.bilibili.com 上手动取关一个 UP 主，完成 B 站可能要求的人工验证'
+    );
   } else {
-    showAlert(`取关完成：成功 ${resp.succeeded.length} 个，失败 ${resp.failed.length} 个。失败的项已保留勾选，可再次点击「批量取关」重试`);
+    showAlert(
+      `取关完成：成功 ${resp.succeeded.length} 个，失败 ${resp.failed.length} 个。失败的项已保留勾选，可再次点击「批量取关」重试\n\n` +
+      `服务器返回：\n${formatUnfollowErrors(resp.failed)}`
+    );
   }
 });
 
@@ -1018,7 +1220,7 @@ function attachStreamListener() {
       const p = msg.payload;
       // 只接受当前 UID 的任务推送，避免切换 UID 后旧任务数据串台
       if (p.mid !== currentUid) return;
-      syncItem(p.item);
+      syncItem(p.item, true);
       updateStats();
       refreshEmptyState();
     } else if (msg.type === 'progress') {
@@ -1039,7 +1241,8 @@ function attachStreamListener() {
       }
     } else if (msg.type === 'unfollow-progress') {
       const p = msg.payload;
-      showProgress('正在取关', p.current, p.total, '');
+      // 该项取关失败时，把服务器返回值直接显示在状态栏上
+      showProgress('正在取关', p.current, p.total, p.ok ? '' : p.error);
     } else if (msg.type === 'task-state') {
       const t = msg.payload;
       if (t.mid && t.mid !== currentUid) return;
@@ -1224,6 +1427,8 @@ $uidInput.addEventListener('keydown', (e) => {
 $filterBtn.addEventListener('click', () => {
   hideErrorItems = !hideErrorItems;
   applyFilter();
+  // 图标换掉时给一次短促的淡入，别让它"啪"地跳一下
+  replayAnimation($filterBtn, 'is-swapping');
   savePrefs();
   rerenderList();
 });

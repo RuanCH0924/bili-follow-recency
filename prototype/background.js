@@ -953,6 +953,8 @@ async function unfollowBatch(mids) {
 
   const succeeded = [];
   const failed = [];
+  // 命中的风控返回码；一旦命中就停止本批剩余取关，继续撞只会让封禁窗口更长
+  let riskHit = null;
 
   for (let i = 0; i < mids.length; i++) {
     const mid = mids[i];
@@ -963,6 +965,7 @@ async function unfollowBatch(mids) {
         succeeded.push(mid);
       } else {
         error = `code=${data.code} ${data.message || ''}`.trim();
+        if (RISK_CODES.has(data.code)) riskHit = data.code;
       }
     } catch (e) {
       error = e.message;
@@ -974,10 +977,11 @@ async function unfollowBatch(mids) {
       payload: { current: i + 1, total: mids.length, mid, ok: !error, error }
     }).catch(() => {});
 
+    if (riskHit !== null) break;
     if (i < mids.length - 1) await sleep(UNFOLLOW_INTERVAL);
   }
 
-  return { ok: true, succeeded, failed };
+  return { ok: true, succeeded, failed, riskHit };
 }
 
 // ---- 自动更新：定时唤起 Service Worker 跑一次全量查询 ----

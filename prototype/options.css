@@ -11,7 +11,7 @@ body.options-page {
   max-height: none;
   height: auto;
   overflow: auto;
-  background: var(--bg-base);
+  background: var(--surface);
 }
 
 /* popup.css 里的 `header { ... }` 元素选择器会一并命中本页的页头，
@@ -38,13 +38,13 @@ body.options-page header {
 }
 
 .page-head .brand-icon {
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
 }
 
 .page-title {
   font-size: var(--fs-lg);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -65,6 +65,8 @@ body.options-page header {
   align-items: baseline;
   flex-wrap: wrap;
   gap: var(--sp-2);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--border);
 }
 
 .section-head:not(:first-child) {
@@ -89,7 +91,7 @@ code {
   border-radius: var(--r-sm);
   background: var(--surface-alt);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.92em;
+  font-size: var(--fs-xs);
   color: var(--text-primary);
 }
 
@@ -106,11 +108,7 @@ code {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
-  padding: var(--sp-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  padding: var(--sp-4) 0 0;
 }
 
 .switch-head {
@@ -122,7 +120,8 @@ code {
 
 .switch-title h3 {
   font-size: var(--fs-base);
-  font-weight: 600;
+  /* 条目层标题与弹窗分组头同一套逻辑：靠字号与墨色分层，不靠加粗 */
+  font-weight: 400;
   color: var(--text-primary);
 }
 
@@ -167,11 +166,12 @@ code {
   border-radius: var(--r-pill);
   background: #fff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  transition: transform var(--dur-base) var(--ease-out);
+  /* 拨动跟手：起步干脆、尾段柔和 */
+  transition: transform var(--dur-base) var(--ease-enter);
 }
 
 .switch input:checked + .switch-track {
-  background: var(--brand);
+  background: var(--brand-solid);
 }
 
 .switch input:checked + .switch-track .switch-thumb {
@@ -179,7 +179,8 @@ code {
 }
 
 .switch input:focus-visible + .switch-track {
-  box-shadow: 0 0 0 3px var(--brand-glow);
+  outline: 2px solid var(--brand-solid);
+  outline-offset: 2px;
 }
 
 /* === 分段选择器（并发数）=== */
@@ -226,13 +227,13 @@ code {
 }
 
 .seg-item input:checked + span {
-  background: var(--brand);
+  background: var(--brand-solid);
   color: #fff;
   font-weight: 600;
 }
 
 .seg-item input:focus-visible + span {
-  box-shadow: inset 0 0 0 2px var(--brand-glow);
+  box-shadow: inset 0 0 0 2px var(--brand-solid);
 }
 
 /* === 设置项内的字段行（自动更新的频率输入）=== */
@@ -263,7 +264,7 @@ code {
 }
 
 .opt-number:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--brand-solid);
   outline-offset: 1px;
 }
 
@@ -280,7 +281,8 @@ code {
 /* === 利弊说明 === */
 .pros-cons {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* 卡片变窄时两栏自动堆叠：正文行长不被压到 20 字以内 */
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: var(--sp-3);
   /* 卡片在网格里会被拉伸到与同行最高的卡片等高：让利弊区块吃掉剩余高度，
      两块底色随之填满卡片（而不是在卡片中段留出一块空白） */
@@ -290,36 +292,30 @@ code {
 }
 
 .pc-block {
-  padding: var(--sp-3);
-  border-radius: var(--r-md);
   font-size: var(--fs-sm);
 }
 
-.pc-block.is-pro {
-  background: rgba(13, 122, 95, 0.07);
-}
-
-.pc-block.is-con {
-  background: rgba(179, 84, 30, 0.07);
-}
-
+/* 利弊标签保持中性：绿色 / 橙色在列表里已经分别表示「活跃」和「偷懒」，
+   同一颜色在一处只能有一种语义（docs/UX-AUDIT.md V2）。
+   两栏之间用一条竖线分隔，不再各自铺一块底色：整页只留留白与分隔线分层 */
 .pc-badge {
   display: inline-block;
   margin-bottom: var(--sp-2);
-  padding: 1px var(--sp-2);
-  border-radius: var(--r-pill);
   font-size: var(--fs-xs);
   font-weight: 600;
 }
 
 .is-pro .pc-badge {
-  background: rgba(13, 122, 95, 0.14);
-  color: var(--state-fresh);
+  color: var(--text-secondary);
+}
+
+.pc-block.is-con {
+  border-left: 1px solid var(--border-strong);
+  padding-left: var(--sp-3);
 }
 
 .is-con .pc-badge {
-  background: rgba(179, 84, 30, 0.14);
-  color: var(--state-stale);
+  color: var(--text-secondary);
 }
 
 .pc-block ul {
@@ -348,17 +344,15 @@ code {
 }
 
 .save-hint.is-saved {
-  color: var(--state-fresh);
+  color: var(--brand-ink);
   font-weight: 600;
 }
 
 /* === 关于 === */
 .about {
   margin-top: var(--sp-4);
-  padding: var(--sp-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
 }
 
 .about-title {
@@ -395,7 +389,7 @@ code {
 }
 
 .about-link:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--brand-solid);
   outline-offset: 2px;
   border-radius: var(--r-sm);
 }
@@ -410,8 +404,11 @@ code {
 
 /* 卡片已经很窄时，利弊说明改为上下堆叠，避免每行只剩几个字 */
 @media (max-width: 640px) {
-  .pros-cons {
-    grid-template-columns: 1fr;
+  .pc-block.is-con {
+    border-left: none;
+    padding-left: 0;
+    border-top: 1px solid var(--border);
+    padding-top: var(--sp-3);
   }
 
   .about-list {
@@ -421,23 +418,19 @@ code {
 
 /* === 深色模式：覆盖内联的浅色 rgba === */
 @media (prefers-color-scheme: dark) {
-  .pc-block.is-pro {
-    background: rgba(78, 207, 164, 0.1);
-  }
-
-  .pc-block.is-con {
-    background: rgba(240, 160, 106, 0.1);
-  }
-
-  .is-pro .pc-badge {
-    background: rgba(78, 207, 164, 0.18);
-  }
-
-  .is-con .pc-badge {
-    background: rgba(240, 160, 106, 0.18);
-  }
-
   .switch-thumb {
     background: #e8ecf3;
+  }
+}
+
+/* === 尊重系统的"减弱动效"设置 ===
+   开关拨动是位移，减弱动效下直接落位，只保留轨道底色的变化。 */
+@media (prefers-reduced-motion: reduce) {
+  .switch-thumb {
+    transition: none !important;
+  }
+
+  .switch-track {
+    transition: background var(--dur-fast) var(--ease-out) !important;
   }
 }

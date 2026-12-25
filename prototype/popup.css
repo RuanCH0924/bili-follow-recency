@@ -12,14 +12,16 @@
   --brand: #00aeec;              /* B站蓝，主色 */
   --brand-strong: #0089bf;       /* 按下态 */
   --brand-ink: #006b96;          /* 品牌色文字（白底 5.9:1，可读） */
+  --brand-solid: #007ba8;        /* 实心按钮底色：白字 4.8:1（浅/深色模式通用） */
+  --brand-solid-hover: #00678f;  /* 实心底色的 hover 态 */
   --brand-pink: #fb7299;         /* 辅助品牌色，仅用于小面积强调 */
   --brand-soft: rgba(0, 174, 236, 0.1);
   --brand-glow: rgba(0, 174, 236, 0.16);
 
-  /* 文本（白底对比度均已验算 ≥ 4.5:1） */
+  /* 文本（三级墨色在白底 / 面块底 / 画布底上均已验算 ≥ 4.5:1） */
   --text-primary: #1a2332;       /* 15.2:1 */
   --text-secondary: #5a6376;     /*  6.0:1 */
-  --text-tertiary: #6b7587;      /*  4.7:1 */
+  --text-tertiary: #646c7d;      /*  5.3:1 白底 / 4.7:1 面块底 */
 
   /* 停更分级：状态色独占语义，不与内容类型标签混用；灰阶递进表示沉寂程度加深 */
   --state-fresh: #0d7a5f;      /* 活跃     < 7 天        5.3:1 */
@@ -63,9 +65,60 @@
   --r-pill: 999px;
 
   /* 动效 */
-  --dur-fast: 120ms;
-  --dur-base: 200ms;
-  --ease-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 120ms;                        /* 原位反馈：颜色 / 边框 / 透明度 */
+  --dur-base: 200ms;                        /* 原位过渡（沿用项目既有规范） */
+  --dur-enter: 220ms;                       /* 进场上场 */
+  --dur-exit: 160ms;                        /* 离场收尾：约为进场的 70%，并换加速曲线 */
+  --ease-out: cubic-bezier(0.4, 0, 0.2, 1); /* 原位过渡 */
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1); /* 进场上场：起步干脆、尾段柔和 */
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);  /* 离场加速 */
+}
+
+/* === 动效关键帧 === */
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes fadeSlideDown {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translateY(-4px); }
+}
+
+@keyframes maskFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes maskFadeOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+@keyframes dialogIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes dialogOut {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translateY(6px) scale(0.97); }
+}
+
+@keyframes iconSwap {
+  from { opacity: 0; transform: scale(0.8); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* 「减弱动态效果」下只保留原位淡入淡出用的两支 */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes fadeOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
 }
 
 /* === 重置 === */
@@ -95,7 +148,8 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--brand);
+  /* 焦点环属于非文字元素，需要 ≥3:1 的对比度：--brand 只有 2.5:1，改用 --brand-solid */
+  outline: 2px solid var(--brand-solid);
   outline-offset: 1px;
 }
 
@@ -125,9 +179,11 @@ header {
   padding: var(--sp-3) var(--sp-4) var(--sp-3);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-sm);
   position: relative;
   z-index: 2;
+  /* 兜底：窄侧边栏里任何内容都不允许溢出压到别处 */
+  overflow: hidden;
 }
 
 .brand-row {
@@ -155,11 +211,14 @@ header {
 
 .brand-title {
   position: relative;
+  min-width: 0;
   padding-left: var(--sp-2);
-  font-size: var(--fs-base);
-  font-weight: 600;
+  font-size: var(--fs-lg);
+  font-weight: 500;
   letter-spacing: 0.2px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 品牌色锚点 */
@@ -199,8 +258,8 @@ header {
 }
 
 .icon-btn:hover:not(:disabled) {
-  background: var(--brand);
-  border-color: var(--brand);
+  background: var(--brand-solid);
+  border-color: var(--brand-solid);
   color: #fff;
 }
 
@@ -258,8 +317,9 @@ header {
 }
 
 .updated-at.is-old {
-  color: var(--state-stale);
-  font-weight: 500;
+  /* 数据陈旧不再借用「偷懒橙」：停更分级色只属于分组语义（docs/UX-AUDIT.md V2） */
+  color: var(--text-secondary);
+  font-weight: 600;
 }
 
 /* 统计里的失败数可点击，一键重试全部失败项 */
@@ -270,7 +330,7 @@ header {
   color: var(--state-danger);
   font-family: inherit;
   font-size: inherit;
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
@@ -290,14 +350,15 @@ header {
 
 .field-label {
   font-size: var(--fs-xs);
-  font-weight: 500;
-  color: var(--text-tertiary);
+  font-weight: 400;
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
 #uid-input {
   flex: 1;
   min-width: 0;
+  height: 28px;
   padding: var(--sp-1) var(--sp-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
@@ -312,7 +373,7 @@ header {
 }
 
 #uid-input::placeholder {
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 #uid-input:focus {
@@ -339,6 +400,7 @@ header {
 
 #search-input {
   width: 100%;
+  height: 28px;
   padding: var(--sp-1) var(--sp-2) var(--sp-1) 28px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
@@ -352,7 +414,7 @@ header {
 }
 
 #search-input::placeholder {
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 #search-input:focus {
@@ -362,10 +424,11 @@ header {
 
 /* === 按钮 === */
 .btn-primary {
+  height: 28px;
   padding: var(--sp-1) var(--sp-3);
   border: none;
   border-radius: var(--r-sm);
-  background: var(--brand);
+  background: var(--brand-solid);
   color: #fff;
   font-family: inherit;
   font-size: var(--fs-sm);
@@ -376,7 +439,7 @@ header {
 }
 
 .btn-primary:hover {
-  background: var(--brand-strong);
+  background: var(--brand-solid-hover);
 }
 
 .btn-primary:active {
@@ -384,13 +447,14 @@ header {
 }
 
 .btn-ghost {
+  height: 28px;
   padding: var(--sp-1) var(--sp-3);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-pill);
   background: var(--surface);
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 500;
   cursor: pointer;
   transition: border-color var(--dur-fast) var(--ease-out),
@@ -405,13 +469,14 @@ header {
 }
 
 .btn-danger {
+  height: 28px;
   padding: var(--sp-1) var(--sp-3);
   border: 1px solid transparent;
   border-radius: var(--r-pill);
   background: var(--state-danger);
   color: #fff;
   font-family: inherit;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 500;
   cursor: pointer;
   transition: filter var(--dur-fast) var(--ease-out);
@@ -430,6 +495,7 @@ header {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
+  height: 28px;
   padding: var(--sp-1) var(--sp-3);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-pill);
@@ -442,7 +508,8 @@ header {
   cursor: pointer;
   transition: border-color var(--dur-fast) var(--ease-out),
               color var(--dur-fast) var(--ease-out),
-              background var(--dur-fast) var(--ease-out);
+              background var(--dur-fast) var(--ease-out),
+              transform var(--dur-fast) var(--ease-out);
 }
 
 .chip:hover {
@@ -464,6 +531,15 @@ header {
 .chip-icon .icon {
   width: 12px;
   height: 12px;
+}
+
+/* 过滤按钮的图标切换：短促的一次淡入，避免图标"啪"地换掉 */
+.chip.is-swapping .chip-icon .icon {
+  animation: iconSwap var(--dur-base) var(--ease-out);
+}
+
+.chip:active {
+  transform: scale(0.97);
 }
 
 /* === 状态条 / 进度 === */
@@ -503,7 +579,7 @@ header {
 
 .status-count {
   color: var(--brand-ink);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -516,21 +592,22 @@ header {
 
 .progress-fill {
   height: 100%;
-  width: 0;
-  border-radius: var(--r-pill);
+  width: 100%;
+  /* 用 transform 代替 width 过渡：进度推进不触发布局重排 */
+  transform: scaleX(0);
+  transform-origin: left center;
   background: linear-gradient(90deg, var(--brand) 0%, #4fc8f5 100%);
-  transition: width var(--dur-base) var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 
 /* 进度未知时使用往复动画，而不是固定 40% 的假进度 */
 .status-bar.is-indeterminate .progress-fill {
-  width: 40%;
   animation: indeterminate 1.2s var(--ease-out) infinite;
 }
 
 @keyframes indeterminate {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(250%); }
+  from { transform: translateX(-35%) scaleX(0.4); }
+  to   { transform: translateX(135%) scaleX(0.4); }
 }
 
 /* === 提示条 === */
@@ -543,8 +620,16 @@ header {
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid;
   border-radius: var(--r-md);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   line-height: 1.55;
+}
+
+.alert.is-entering {
+  animation: fadeSlideUp var(--dur-enter) var(--ease-enter) both;
+}
+
+.alert.is-leaving {
+  animation: fadeSlideDown var(--dur-exit) var(--ease-exit) both;
 }
 
 .alert.is-error {
@@ -569,6 +654,10 @@ header {
   flex: 1;
   min-width: 0;
   word-break: break-word;
+  /* 取关失败详情是多行文本，逐条换行展示；行数过多时限制高度并允许滚动 */
+  white-space: pre-line;
+  max-height: 42vh;
+  overflow-y: auto;
 }
 
 .alert-close {
@@ -590,9 +679,11 @@ header {
 /* === 列表区域 === */
 main {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
-  background: var(--bg-base);
+  background: var(--surface);
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -615,7 +706,15 @@ main::-webkit-scrollbar-thumb:hover {
 }
 
 #list {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
   padding: var(--sp-2) 0;
+}
+
+/* 列表项不参与收缩：内容高于视口时由 main 整体滚动 */
+#list > * {
+  flex-shrink: 0;
 }
 
 /* === 停更分组 === */
@@ -633,16 +732,19 @@ main::-webkit-scrollbar-thumb:hover {
   top: 0;
   z-index: 1;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--sp-2);
   margin: 0 calc(-1 * var(--sp-2));
-  padding: var(--sp-2);
+  /* 右侧留白 = 条目右内边距 12 + 分组内边距 8 + 悬停刷新列 32：
+     分组计数与条目右侧的类型标签落在同一条右缘 */
+  padding: var(--sp-1) 52px var(--sp-1) var(--sp-2);
   background: var(--bg-base);
+  border-bottom: 1px solid var(--border);
 }
 
 .group-dot {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: var(--r-pill);
   background: var(--level-color, var(--text-tertiary));
   flex-shrink: 0;
@@ -651,8 +753,9 @@ main::-webkit-scrollbar-thumb:hover {
 .group-name {
   flex: 1;
   min-width: 0;
-  font-size: var(--fs-xs);
-  font-weight: 600;
+  /* 分组头是列表的导航层：靠字号与墨色拉开层级，不靠加粗 */
+  font-size: var(--fs-base);
+  font-weight: 400;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -669,6 +772,8 @@ main::-webkit-scrollbar-thumb:hover {
 /* 「查询失败」组头的批量重试入口 */
 .group-retry {
   flex-shrink: 0;
+  align-self: center;
+  height: 20px;
   padding: 0 var(--sp-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-pill);
@@ -686,6 +791,10 @@ main::-webkit-scrollbar-thumb:hover {
   background: var(--brand-soft);
   border-color: var(--brand);
   color: var(--brand-ink);
+}
+
+.group-retry:active {
+  transform: scale(0.96);
 }
 
 .group-list {
@@ -710,18 +819,19 @@ main::-webkit-scrollbar-thumb:hover {
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
-  margin-bottom: var(--sp-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
+  border-bottom: 1px solid var(--border);
   background: var(--surface);
   cursor: pointer;
-  overflow: hidden; /* 防止左侧等级色条溢出圆角 */
-  transition: border-color var(--dur-fast) var(--ease-out),
-              background var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out);
 }
 
-.up-item:last-child {
-  margin-bottom: 0;
+/* 流式查询：新到的条目淡入上浮一次；重排复用节点不触发 */
+.up-item.is-new {
+  animation: fadeSlideUp var(--dur-enter) var(--ease-enter) both;
+}
+
+.group-list .up-item:last-child {
+  border-bottom: none;
 }
 
 /* 左侧等级色条：颜色语义只属于停更分级，色值从所属分组继承 */
@@ -729,15 +839,15 @@ main::-webkit-scrollbar-thumb:hover {
   content: '';
   position: absolute;
   left: 0;
-  top: 0;
-  bottom: 0;
+  top: var(--sp-2);
+  bottom: var(--sp-2);
   width: 3px;
+  border-radius: var(--r-pill);
   background: var(--level-color, transparent);
 }
 
 .up-item:hover {
-  border-color: var(--brand);
-  background: var(--brand-soft);
+  background: var(--surface-alt);
 }
 
 .up-check {
@@ -745,7 +855,7 @@ main::-webkit-scrollbar-thumb:hover {
   height: 14px;
   margin: 0;
   flex-shrink: 0;
-  accent-color: var(--brand);
+  accent-color: var(--brand-solid);
   cursor: pointer;
 }
 
@@ -776,7 +886,7 @@ main::-webkit-scrollbar-thumb:hover {
   flex: 1;
   min-width: 0;
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -786,7 +896,7 @@ main::-webkit-scrollbar-thumb:hover {
 /* === 标签：类型标签中性化，颜色语义留给停更分级 === */
 .tag {
   flex-shrink: 0;
-  padding: 0 var(--sp-1);
+  padding: 1px var(--sp-2);
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   background: var(--surface-alt);
@@ -796,21 +906,12 @@ main::-webkit-scrollbar-thumb:hover {
   white-space: nowrap;
 }
 
-.tag-pin {
-  border-color: rgba(251, 114, 153, 0.35);
-  background: rgba(251, 114, 153, 0.1);
-  color: #b3446b;
-}
-
-.tag-warn {
-  border-color: rgba(198, 40, 40, 0.28);
-  background: rgba(198, 40, 40, 0.07);
-  color: var(--state-danger);
-}
+/* 「置顶」是内容属性，不是状态：与内容类型标签一样保持中性描边，
+   颜色语义只留给停更分级（docs/UX-AUDIT.md V2），因此这里没有 .tag-pin 的专属配色 */
 
 /* 无公开动态属于中性提示，用弱化色而非失败红 */
 .tag-muted {
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 /* === 时间 === */
@@ -823,12 +924,19 @@ main::-webkit-scrollbar-thumb:hover {
 }
 
 .up-time {
-  position: relative;
   display: inline-block;
-  padding-left: var(--sp-2);
   flex-shrink: 0;
-  color: var(--level-color, var(--text-tertiary));
+  /* 时间是事实，不是等级：等级由分组头承担，这里用中性墨色 */
+  color: var(--text-secondary);
   white-space: nowrap;
+}
+
+.up-time.is-error-msg {
+  color: var(--state-danger);
+}
+
+.up-time.is-muted-msg {
+  color: var(--text-tertiary);
 }
 
 /* 失败原因 / 无公开动态文案可能较长，允许收缩并省略 */
@@ -848,18 +956,6 @@ main::-webkit-scrollbar-thumb:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.up-time::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 5px;
-  height: 5px;
-  border-radius: var(--r-pill);
-  background: currentColor;
 }
 
 /* === 单项刷新按钮（hover / 聚焦时出现）=== */
@@ -919,8 +1015,7 @@ main::-webkit-scrollbar-thumb:hover {
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
+  border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 
@@ -966,7 +1061,8 @@ main::-webkit-scrollbar-thumb:hover {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 56px var(--sp-4);
+  flex: 1 0 auto;
+  padding: var(--sp-6) var(--sp-4);
   text-align: center;
 }
 
@@ -1044,12 +1140,30 @@ main::-webkit-scrollbar-thumb:hover {
   z-index: 10;
 }
 
+.mask.is-entering {
+  animation: maskFadeIn var(--dur-enter) var(--ease-enter) both;
+}
+
+.mask.is-leaving {
+  animation: maskFadeOut var(--dur-exit) var(--ease-exit) both;
+}
+
 .dialog {
   width: 100%;
   padding: var(--sp-4);
   border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
+  animation: dialogIn var(--dur-enter) var(--ease-enter) both;
+}
+
+.mask.is-leaving .dialog {
+  animation: dialogOut var(--dur-exit) var(--ease-exit) both;
+}
+
+/* 弹层打开期间锁住列表滚动，关闭后恢复 */
+body.has-overlay main {
+  overflow: hidden;
 }
 
 .dialog-title {
@@ -1065,8 +1179,43 @@ main::-webkit-scrollbar-thumb:hover {
   font-size: var(--fs-sm);
   line-height: 1.6;
   color: var(--text-secondary);
-  white-space: pre-line;
   word-break: break-word;
+}
+
+/* 破坏性操作：将被取关的名单要比解释句更醒目 */
+.dialog-lead {
+  margin-bottom: var(--sp-2);
+}
+
+.dialog-list {
+  list-style: none;
+  padding: 0;
+  margin-bottom: var(--sp-3);
+}
+
+.dialog-list li {
+  position: relative;
+  padding-left: var(--sp-3);
+  font-size: var(--fs-base);
+  color: var(--text-primary);
+}
+
+.dialog-list li::before {
+  content: '·';
+  position: absolute;
+  left: 0;
+  color: var(--text-tertiary);
+}
+
+.dialog-list li.is-more {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
+.dialog-note {
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--text-secondary);
 }
 
 .dialog-actions {
@@ -1130,17 +1279,6 @@ body.is-panel #app {
   }
 
   /* 以下规则内联了浅色专用的 rgba，需要在深色下单独覆盖 */
-  .tag-pin {
-    border-color: rgba(251, 114, 153, 0.4);
-    background: rgba(251, 114, 153, 0.18);
-    color: #f78fb0;
-  }
-
-  .tag-warn {
-    border-color: rgba(255, 138, 128, 0.35);
-    background: rgba(255, 138, 128, 0.14);
-  }
-
   .alert.is-error {
     background: rgba(255, 138, 128, 0.12);
     border-color: rgba(255, 138, 128, 0.3);
@@ -1160,13 +1298,73 @@ body.is-panel #app {
   }
 }
 
-/* === 尊重系统的"减弱动效"设置 === */
+/* ============================================================
+   窄侧边栏（< 360px）
+   侧边栏宽度由用户拖拽决定，窄到这个程度时 5 个图标按钮会把品牌标题挤没：
+   按钮收小一档、间距收到 4px，让标题至少还能读出几个字。
+   ============================================================ */
+@media (max-width: 360px) {
+  header {
+    padding-left: var(--sp-3);
+    padding-right: var(--sp-3);
+  }
+
+  .header-actions {
+    gap: var(--sp-1);
+  }
+
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .brand-icon {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* ============================================================
+   尊重系统的"减弱动效"设置
+   原则：剥离位移与缩放，保留原位的淡入淡出。
+   不用 animation-duration: 0.01ms 一刀切——那样连柔和的淡入淡出
+   也会被一起抹掉，界面变成"啪"地跳变。
+   ============================================================ */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  /* 循环动画：关闭 */
+  #refresh-btn.is-spinning .icon,
+  .status-bar.is-indeterminate .progress-fill,
+  .skeleton-avatar,
+  .skeleton-line {
+    animation: none !important;
+  }
+
+  /* 进出场：只留原位淡入淡出，不再位移或缩放 */
+  .up-item.is-new,
+  .alert.is-entering,
+  .mask.is-entering,
+  .dialog {
+    animation: fadeIn var(--dur-fast) var(--ease-out) both !important;
+  }
+
+  .alert.is-leaving,
+  .mask.is-leaving,
+  .mask.is-leaving .dialog {
+    animation: fadeOut var(--dur-fast) var(--ease-out) both !important;
+  }
+
+  /* 按下反馈：去掉缩放，只留颜色变化 */
+  .btn-primary:active,
+  .btn-danger:active,
+  .icon-btn:active,
+  .chip:active,
+  .group-retry:active {
+    transform: none !important;
+    scale: none !important;
+  }
+
+  /* 状态条收起：不再过渡高度，直接落位 */
+  .status-bar {
+    transition: opacity var(--dur-fast) var(--ease-out) !important;
   }
 }
