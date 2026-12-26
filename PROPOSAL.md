@@ -108,7 +108,7 @@ projects/bili-follow-recency/
     └── icons/           # 插件图标
 ```
 
-> 立项时设想的 `content.js`（内容脚本）与 `docs/api-research.md` 最终并未采用：当前版本不需要向 B 站页面注入内容，接口调研结论直接沉淀在 [README](README.md#依赖的-b-站接口) 中。
+> 立项时设想的 `content.js`（内容脚本）与 `docs/api-research.md` 最终并未采用：当前版本不需要向 B 站页面注入内容，接口调研结论直接沉淀在 [工作原理与关键参数](docs/ARCHITECTURE.md#依赖的-b-站接口) 中。
 
 ### 4.3 关键 B 站 API
 

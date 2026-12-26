@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### 文档
+
+- **README 拆分**：README 保留项目简介、功能特性、快速开始、使用方法、设置速览、权限说明、已知限制等主内容；其余专项内容拆到 `docs/`：`RISK-CONTROL.md`（反风控机制与设置）、`AUTOMATION.md`（自动化设置）、`DIAGNOSTICS.md`（请求诊断）、`ARCHITECTURE.md`（工作原理与关键参数）、`DEVELOPMENT.md`（项目结构 / 修改调试 / 打包发布）、`FAQ.md`（常见问题）、`ROADMAP.md`（路线图）。仅文档整理，不含功能变更，不改版本号；`PROPOSAL.md` 与 `docs/UX-AUDIT.md` 中指向原 README 锚点的链接已改到对应专项文档
+
 ### 计划中
 
 - 关注的 UP 主更新时桌面通知
