@@ -2,13 +2,14 @@
   "manifest_version": 3,
   "default_locale": "zh_CN",
   "name": "__MSG_extensionName__",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "__MSG_extensionDescription__",
   "permissions": [
     "cookies",
     "storage",
     "sidePanel",
-    "alarms"
+    "alarms",
+    "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
     "https://*.bilibili.com/*"

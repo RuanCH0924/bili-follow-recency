@@ -10,245 +10,139 @@
 <body class="options-page">
   <div class="wrap">
     <header class="page-head">
-      <img class="brand-icon" src="icons/icon-128.png" alt="" />
-      <div class="page-head-text">
-        <h1 class="page-title">B站关注摸鱼博主</h1>
-        <p class="page-sub">设置</p>
+      <div class="page-head-main">
+        <img class="brand-icon" src="icons/icon-128.png" alt="" width="40" height="40" />
+        <div class="page-head-text">
+          <p class="page-eyebrow">B站关注摸鱼博主</p>
+          <h1 class="page-title">设置</h1>
+        </div>
       </div>
+      <span class="page-version" title="扩展版本"><span id="about-version">—</span></span>
     </header>
 
-    <div class="switch-list">
-      <div class="section-head">
-        <h2 class="section-title">反风控</h2>
-        <p class="section-note">短时间内的大量请求会被 B 站风控拦截（-352），四项都只降低概率，不能保证完全不被拦截</p>
-      </div>
-
-      <section class="switch-card">
-        <div class="switch-head">
-          <div class="switch-title">
-            <h3>请求节奏拟人化</h3>
-            <p>让请求间隔不再规整，模拟真人操作的随机性</p>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="opt-pacing" />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
+    <main class="settings">
+      <section class="panel" aria-labelledby="risk-title">
+        <div class="panel-head">
+          <h2 class="panel-title" id="risk-title">风控</h2>
         </div>
-        <div class="pros-cons">
-          <div class="pc-block is-pro">
-            <span class="pc-badge">好处</span>
-            <ul>
-              <li>请求间隔加入 0~80ms 随机抖动，消除「完全均匀」这一最明显的自动化特征</li>
-              <li>每处理 30 个左右插入一次 1~3 秒的随机停顿，打断长时间恒定节奏</li>
-              <li>单条失败后的重试改为「0.9~1.4 秒指数退避」，不再以固定节奏反复撞击</li>
-            </ul>
+
+        <div class="setting-row">
+          <div class="setting-row-head">
+            <div class="setting-label">
+              <h3 class="setting-title">风控后自动恢复</h3>
+              <p class="setting-desc"><span class="nowrap">被风控拦下后，</span><span class="nowrap">过一阵会自动</span><span class="nowrap">再试 1 个请求；</span><span class="nowrap">关闭时手动重试。</span></p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="opt-cooldown" aria-label="风控后自动恢复" />
+            </label>
           </div>
-          <div class="pc-block is-con">
-            <span class="pc-badge">代价</span>
-            <ul>
-              <li>查询总耗时增加约 <strong>30% ~ 50%</strong>，关注越多越明显</li>
-              <li>进度条给出的剩余时间估算会相应变长</li>
-            </ul>
-          </div>
+        </div>
+
+        <div class="guard-box">
+          <p class="guard-label">这些保护始终生效，与开关无关</p>
+          <dl class="guard-grid">
+            <div class="guard-item">
+              <dt>立刻停止</dt>
+              <dd><span class="nowrap">一旦被风控拦下，</span><span class="nowrap">马上停止后续请求。</span></dd>
+            </div>
+            <div class="guard-item">
+              <dt>一起暂停</dt>
+              <dd><span class="nowrap">所有查询都会一起暂停：</span><span class="nowrap">先等 30~60 秒，</span><span class="nowrap">再被拦就每次翻倍，</span><span class="nowrap">最长 30 分钟。</span></dd>
+            </div>
+            <div class="guard-item">
+              <dt>先试 1 个请求</dt>
+              <dd><span class="nowrap">等待结束后先试发 1 个请求；</span><span class="nowrap">没被拦再逐步恢复速度，</span><span class="nowrap">每个任务最多 3 次。</span></dd>
+            </div>
+            <div class="guard-item">
+              <dt>人工验证</dt>
+              <dd><span class="nowrap">需要人工验证时，</span><span class="nowrap">程序不会自动重试；</span><span class="nowrap">请到 B 站页面</span><span class="nowrap">完成验证。</span></dd>
+            </div>
+          </dl>
         </div>
       </section>
 
-      <section class="switch-card">
-        <div class="switch-head">
-          <div class="switch-title">
-            <h3>并发数</h3>
-            <p>同一时刻并行发出的请求数量，推荐 2 ~ 3</p>
-          </div>
-          <div class="segmented" role="radiogroup" aria-label="并发数">
-            <label class="seg-item"><input type="radio" name="concurrency" value="1" /><span>1</span></label>
-            <label class="seg-item"><input type="radio" name="concurrency" value="2" /><span>2</span></label>
-            <label class="seg-item"><input type="radio" name="concurrency" value="3" /><span>3</span></label>
-            <label class="seg-item"><input type="radio" name="concurrency" value="4" /><span>4</span></label>
-            <label class="seg-item"><input type="radio" name="concurrency" value="5" /><span>5</span></label>
-          </div>
+      <section class="panel" aria-labelledby="auto-title">
+        <div class="panel-head">
+          <h2 class="panel-title" id="auto-title">自动化</h2>
+          <span class="tag">初始默认：关闭</span>
         </div>
-        <div class="pros-cons">
-          <div class="pc-block is-pro">
-            <span class="pc-badge">好处</span>
-            <ul>
-              <li>并发越高整体越快：5 并发大致比 1 并发快 4 倍以上</li>
-              <li>关注数量多时，调高并发能明显缩短等待时间</li>
-            </ul>
+
+        <div class="setting-row">
+          <div class="setting-row-head">
+            <div class="setting-label">
+              <h3 class="setting-title">自动更新</h3>
+              <p class="setting-desc">后台按设定间隔自动刷新关注列表。</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="opt-autoUpdate" aria-label="自动更新" />
+            </label>
           </div>
-          <div class="pc-block is-con">
-            <span class="pc-badge">代价</span>
-            <ul>
-              <li>并发越高，同一时刻到达 B 站的请求越密集，越接近批量抓取的行为特征，触发风控的概率上升</li>
-              <li>并发为 1 ~ 2 时最稳但最慢，上百个关注会等较久</li>
-              <li>并发为 4 ~ 5 时最快，但一旦被风控，同一批里受影响的条目也更多</li>
-            </ul>
+          <div class="opt-field" id="opt-interval-field">
+            <label class="opt-field-label" for="opt-interval">更新频率</label>
+            <input type="number" id="opt-interval" class="opt-number" min="5" max="1440" step="5" inputmode="numeric" />
+            <span class="opt-field-unit">分钟一次</span>
           </div>
+          <p class="setting-hint"><span class="nowrap">可填 5 分钟到 24 小时。</span><span class="nowrap">从上次全部刷新结束时</span><span class="nowrap">开始计时；</span><span class="nowrap">到点时若正在查询</span><span class="nowrap">或还在等风控解除，</span><span class="nowrap">就跳过这一轮。</span></p>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row-head">
+            <div class="setting-label">
+              <h3 class="setting-title">自动重新查询失败项</h3>
+              <p class="setting-desc">全部查完后，自动再试没查成功的 <span class="nowrap">UP 主，</span><span class="nowrap">最多 10 轮。</span></p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="opt-autoRetry" aria-label="自动重新查询失败项" />
+            </label>
+          </div>
+          <p class="setting-hint"><span class="nowrap">第 1 轮等 5 秒，</span><span class="nowrap">之后每轮多等 5 秒，</span><span class="nowrap">最多等 30 秒；</span><span class="nowrap">再次遇到风控，</span><span class="nowrap">或连续 2 轮没有进展，</span><span class="nowrap">就自动停止。</span></p>
         </div>
       </section>
 
-      <section class="switch-card">
-        <div class="switch-head">
-          <div class="switch-title">
-            <h3>风控熔断与自动恢复</h3>
-            <p>遇到风控时暂停整个队列，冷却 30~60 秒后自动继续</p>
+      <footer class="page-foot">
+        <span id="save-hint" class="save-hint" role="status" aria-live="polite">修改后自动保存</span>
+        <button id="reset-btn" class="btn-ghost" type="button">恢复默认</button>
+      </footer>
+
+      <section class="panel diag" id="diag-section" aria-labelledby="diag-title">
+        <div class="diag-head">
+          <h2 class="diag-heading" id="diag-title">
+            <button class="diag-toggle" id="diag-toggle" type="button" aria-expanded="false" aria-controls="diag-body">
+              <span class="diag-toggle-label">请求诊断</span>
+              <span class="tag tag--brand">仅本机</span>
+              <span class="diag-chevron" aria-hidden="true"></span>
+            </button>
+          </h2>
+          <div class="diag-actions">
+            <button id="diag-refresh" class="btn-ghost" type="button">刷新</button>
+            <button id="diag-export" class="btn-ghost" type="button" disabled>导出记录</button>
+            <button id="diag-clear" class="btn-ghost btn-ghost--danger" type="button" disabled>清空记录</button>
           </div>
-          <label class="switch">
-            <input type="checkbox" id="opt-cooldown" />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
         </div>
-        <div class="pros-cons">
-          <div class="pc-block is-pro">
-            <span class="pc-badge">好处</span>
-            <ul>
-              <li>识别到 <code>-352 / -412 / -509 / -799</code> 时暂停整个队列，冷却 30~60 秒后自动继续</li>
-              <li>把「继续撞墙、越撞越封」变成「主动降温」，明显提高整体成功率</li>
-              <li>被风控拦下的条目会自动重试，不会直接变成「查询失败」</li>
-            </ul>
+        <p id="diag-summary" class="diag-summary">读取中…</p>
+        <div id="diag-body" class="diag-body" hidden>
+          <p class="diag-sub"><span class="nowrap">只在本机记录被风控拦截的</span><span class="nowrap">错误码、位置和耗时，</span><span class="nowrap">方便排查问题；</span><span class="nowrap">不保存登录信息或验证内容。</span><span class="nowrap">涉及取关时，</span><span class="nowrap">会一并记下被取关 UP 主的名称。</span><span class="nowrap">最多保留最近</span> <span class="nowrap">200 条记录、</span><span class="nowrap">20 次查询摘要。</span></p>
+          <h3 class="diag-block-title">最近任务</h3>
+          <div class="diag-table-wrap">
+            <table class="diag-table" id="diag-tasks" aria-label="最近任务诊断摘要"></table>
           </div>
-          <div class="pc-block is-con">
-            <span class="pc-badge">代价</span>
-            <ul>
-              <li>触发时进度条会停留 30~60 秒（有倒计时文案，不是卡死）</li>
-              <li>单次全量查询最多冷却 3 次，超过则中止并引导你完成人工验证；「自动重新查询失败项」阶段一旦命中风控会直接停止重查，不再冷却续跑</li>
-              <li>关闭后，风控会被当作普通查询失败直接跳过</li>
-            </ul>
+          <h3 class="diag-block-title">最近风控事件</h3>
+          <div class="diag-table-wrap">
+            <table class="diag-table" id="diag-events" aria-label="最近风控事件"></table>
           </div>
         </div>
       </section>
+    </main>
 
-      <section class="switch-card">
-        <div class="switch-head">
-          <div class="switch-title">
-            <h3>设备指纹补全</h3>
-            <p>请求同时携带 buvid3 / buvid4 / b_nut 三个设备标识</p>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="opt-deviceId" />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
-        </div>
-        <div class="pros-cons">
-          <div class="pc-block is-pro">
-            <span class="pc-badge">好处</span>
-            <ul>
-              <li>三个设备标识一起发送，请求特征更接近真实浏览器</li>
-              <li>浏览器里没有 buvid4 时，会自动向 B 站申请一次并长期缓存复用</li>
-            </ul>
-          </div>
-          <div class="pc-block is-con">
-            <span class="pc-badge">代价</span>
-            <ul>
-              <li>首次（或缓存丢失时）会额外发起一次 B 站请求</li>
-              <li>申请到的 buvid4 会保存在浏览器本地存储中</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <div class="section-head">
-        <h2 class="section-title">自动化</h2>
-        <p class="section-note">两项默认关闭，开启后由扩展在后台自动执行</p>
-      </div>
-
-      <section class="switch-card">
-        <div class="switch-head">
-          <div class="switch-title">
-            <h3>自动更新</h3>
-            <p>按设定频率在后台定期重新查询，频率越高越容易触发风控</p>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="opt-autoUpdate" />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="opt-field">
-          <label class="opt-field-label" for="opt-interval">更新频率</label>
-          <input type="number" id="opt-interval" class="opt-number" min="5" max="1440" step="5" />
-          <span class="opt-field-unit">分钟一次</span>
-        </div>
-
-        <div class="pros-cons">
-          <div class="pc-block is-pro">
-            <span class="pc-badge">好处</span>
-            <ul>
-              <li>列表数据保持新鲜，打开 popup 时直接看到最新结果，不用再等一次全量查询</li>
-              <li>「更新于 X 分钟前」的时效提示不会因为搁置太久而失去参考价值</li>
-            </ul>
-          </div>
-          <div class="pc-block is-con">
-            <span class="pc-badge">间隔说明</span>
-            <ul>
-              <li><strong>最短 5 分钟</strong>，最长 1440 分钟（24 小时）；默认 <strong>60 分钟</strong></li>
-              <li>计时从<strong>上一次完整查询结束</strong>的那一刻起算，随后补查失败项的时间不计入</li>
-              <li>首次开启或修改频率后，从保存设置的那一刻起算一个完整周期</li>
-              <li>浏览器未运行时不会执行；到点时若已有查询正在进行，本轮自动跳过，等下一个周期</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <section class="switch-card">
-        <div class="switch-head">
-          <div class="switch-title">
-            <h3>自动重新查询失败项</h3>
-            <p>全部查询结束后自动补查失败的 UP 主，最多 10 轮</p>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="opt-autoRetry" />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-          </label>
-        </div>
-        <div class="pros-cons">
-          <div class="pc-block is-pro">
-            <span class="pc-badge">好处</span>
-            <ul>
-              <li>因限流、网络抖动而失败的条目会被自动救回，不必手动点「N 个失败」重试</li>
-              <li>每轮只重查仍然失败的条目，已经成功的条目不会重复请求</li>
-              <li>「无公开动态」的 UP 主不算失败，不会被反复重查</li>
-            </ul>
-          </div>
-          <div class="pc-block is-con">
-            <span class="pc-badge">重查规则</span>
-            <ul>
-              <li>第 1 轮在全部查询结束后 <strong>5 秒</strong>开始，之后每轮递增 5 秒（10 / 15 / 20…），<strong>单轮最长 30 秒</strong></li>
-              <li>最多重查 <strong>10 轮</strong>；失败数归零则提前结束</li>
-              <li>本轮<strong>命中风控（熔断）</strong>，或<strong>连续 2 轮失败数都没有减少</strong>时立即停止，并提示你手动点击任意一个「查询失败」的 UP 主进入其主页，完成 B 站的人工操作验证</li>
-              <li>等待期间进度条会显示「第几轮 + 倒计时」，可随时点停止按钮中断</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <footer class="page-foot">
-      <button id="reset-btn" class="btn-ghost">恢复默认</button>
-      <span id="save-hint" class="save-hint">修改后自动保存</span>
+    <footer class="page-about">
+      <span>B站关注摸鱼博主</span>
+      <span class="dot" aria-hidden="true">·</span>
+      <span>作者 <a class="about-link" href="https://github.com/RuanCH0924" target="_blank" rel="noopener noreferrer">RuanCH0924</a></span>
+      <span class="dot" aria-hidden="true">·</span>
+      <a class="about-link" id="about-repo" href="https://github.com/RuanCH0924/bili-follow-recency" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+      <span class="dot" aria-hidden="true">·</span>
+      <span>MIT 协议</span>
     </footer>
-
-    <section class="about">
-      <h2 class="about-title">关于</h2>
-      <dl class="about-list">
-        <dt class="about-label">版本</dt>
-        <dd class="about-value"><span id="about-version">—</span></dd>
-
-        <dt class="about-label">作者</dt>
-        <dd class="about-value">
-          <a class="about-link" href="https://github.com/RuanCH0924"
-             target="_blank" rel="noopener noreferrer">RuanCH0924</a>
-        </dd>
-
-        <dt class="about-label">项目地址</dt>
-        <dd class="about-value">
-          <a class="about-link" id="about-repo" href="https://github.com/RuanCH0924/bili-follow-recency"
-             target="_blank" rel="noopener noreferrer">github.com/RuanCH0924/bili-follow-recency</a>
-        </dd>
-
-        <dt class="about-label">开源协议</dt>
-        <dd class="about-value">MIT</dd>
-      </dl>
-    </section>
   </div>
 
   <script src="options.js"></script>

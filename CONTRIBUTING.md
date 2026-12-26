@@ -97,10 +97,10 @@ cd bili-follow-recency
 | `background.js` | Service Worker | 所有网络请求、Cookie 读取、任务状态机、缓存读写、批量取关、自动化定时 |
 | `popup.js` | 弹出层逻辑 | 仅负责 DOM 渲染、排序、过滤、多选、UI 状态 |
 | `popup.css` | 弹出层样式 | 使用 CSS 变量（定义于 `:root`）取色，不写死色值 |
-| `options.html/js/css` | 设置页 | 只读写 `bili_prefs` 偏好，不直接发起任何 B 站请求 |
+| `options.html/js/css` | 设置页 | 读写 `bili_prefs` 偏好；通过运行时消息读取 / 清空本机诊断记录 `bili_diag_v1`（导出为本地 Blob 下载）；不直接发起任何 B 站请求 |
 | `manifest.json` | 扩展配置 | 新增权限需在 PR 中说明必要性 |
 
-> 偏好键 `bili_prefs` 由 popup（异常过滤）与设置页（反风控 / 自动化）**合并写入**，任一处写入前都必须先读出已有内容，否则会覆盖另一处保存的字段。
+> 偏好键 `bili_prefs` 由 popup（异常过滤）与设置页（风控自动恢复 / 自动化）**合并写入**，任一处写入前都必须先读出已有内容，否则会覆盖另一处保存的字段。请求节奏拟人化、设备指纹补全与并发数（固定 3）是 `background.js` 的内部固定策略，不属于用户偏好，不得放回设置页。风控冷却闸门单独存在 `bili_risk_gate_v1`，不属于偏好、不受「恢复默认」影响。
 
 ### 通信约定
 
@@ -113,9 +113,11 @@ popup 与 background **只能**通过 `chrome.runtime.sendMessage` 通信，消�
 | popup → background | `query-state` | 查询当前任务状态 |
 | popup → background | `retry-failed` | 批量重试缓存中所有「查询失败」的条目（有任务在跑时拒绝） |
 | popup → background | `refresh-one` | 单项刷新，只重查一个 UP 主（`mid`） |
-| popup → background | `unfollow` | 批量取关，`mids` 为 UID 数组 |
+| popup → background | `unfollow` | 批量取关，`mids` 为 UID 数组；`names` 可选，为 `{ [mid]: 昵称 }` 映射，只用于诊断记录里的取关名单（缺失时后台回退到本机关注缓存） |
+| options → background | `diag-get` / `diag-export` | 读取本机诊断记录（事件 + 任务摘要 + 累计计数）；`diag-export` 返回同一份数据供设置页本地导出 JSON |
+| options → background | `diag-clear` | 清空本机诊断记录（移除 `bili_diag_v1`，累计计数与任务编号归零） |
 | background → popup | `item` | 单个 UP 主的查询结果，payload 为 `{ mid, runId, item }` |
-| background → popup | `progress` | 查询进度，payload 含 `mid` / `runId` / `stage` / `current` / `total` / `etaMs`；`stage` 取值 `followings` / `stats` / `cooldown`（风控冷却）/ `auto-wait`（自动重查倒计时） |
+| background → popup | `progress` | 查询进度，payload 含 `mid` / `runId` / `stage` / `current` / `total` / `etaMs` / `label`；`stage` 取值 `followings` / `stats` / `cooldown`（风控冷却或等待全局闸门，`total` 为 0 时 popup 不显示 `current/total`）/ `auto-wait`（自动重查倒计时） |
 | background → popup | `task-state` | 任务状态变更，payload 为 `{ status, kind, mid, runId, error, notice }`（`notice` 用于「任务成功结束但需用户手动处理」的提示，如自动重查无进展时的人工验证指引） |
 | background → popup | `unfollow-progress` | 批量取关进度，payload 为 `{ current, total, mid, ok, error }` |
 
@@ -135,11 +137,20 @@ popup 与 background **只能**通过 `chrome.runtime.sendMessage` 通信，消�
 
 ### 请求频率
 
-请勿降低 `REQUEST_INTERVAL`（80ms）或绕过用户设置的并发数。并发 1 ~ 5 与间隔 80ms 是在可用性与风控风险之间权衡后的结果，擅自提高可能导致使用者的账号被限流。
+请勿降低 `REQUEST_INTERVAL`（80ms），也不要绕过或调高内置的 `REQUEST_CONCURRENCY`（固定 3）。固定 3 路并发、0~80ms 随机间隔抖动、每约 30 个 1~3 秒停顿、失败重试前的随机退避与设备指纹补全均为内化策略，不提供用户开关，也不得擅自放宽——这些值是在可用性与风控风险之间权衡后的结果，提高请求密度可能导致使用者的账号被限流。
+
+所有 GET API 必须经 `biliFetch` 统一发起（WBI 签名、浏览器 Cookie、风控分类都在这一层）；不要恢复手工 `Cookie / Referer / Origin / User-Agent` 请求头。来源头由 `ensureNetworkRules()` 的声明式动态规则补齐，规则必须保持 `initiatorDomains` 只含本扩展、目标只限 `api.bilibili.com`。取关 POST 走 `modifyRelation()` 并共用 `parseBiliResponse()`；新增接口或错误处理时不要绕过 `RiskControlError`，也不要让风控失败落入自动重试或 `upstat` 兜底。
+
+诊断记录（`bili_diag_v1`）只允许写入排查风控所需的非敏感字段：错误码、HTTP 状态、分类、是否带 `v_voucher`、接口路径（不含查询参数）、阶段、任务内请求序号、条目序号 / 页码 / 重查轮次、时间与任务摘要计数。**唯一允许写入的 UP 主标识是批量取关对象的昵称**：`kind=unfollow` 的任务摘要可带 `targets: [{ no, name, result }]`，取关风控事件与 `firstRisk` 可带 `upName`（仅此范围，用 `recordRiskDiag` 的 `diag.kind === 'unfollow'` 门禁收紧）；其它任务禁止写入 UP 主昵称。任何任务都**禁止**写入 Cookie 值、`v_voucher` 原文、UID / mid、CSRF token、请求或响应头原文、响应体；新增事件字段时同步更新 README「请求诊断」与 PRIVACY。请求序号的分配与事件写入必须经 `diag` 上下文传递（并发请求各自携带发出时的序号），不要从全局计数器在响应回来时再读取。取关昵称优先取 `unfollow` 消息的 `names`，缺失回退缓存，纯展示只走 `textContent`。
 
 自动化的默认等待（自动更新最短 5 分钟、自动重查每轮 5×n 秒且单轮封顶 30 秒）同样不得缩短——它们直接决定单位时间的请求密度。自动重查的收敛条件（命中风控即停、最多 10 轮、连续 2 轮无进展即停）也不要放宽：失败原因往往是平台要求人工验证，继续重试既无效又只会加深风控。
 
-自动重查通过 `queryFollowings({ stopOnRisk: true })` 让风控直接停轮（回报 `riskStopped`），全量查询阶段则保持「冷却后继续」；改动这段逻辑时请保持这个区分，并确保停轮时同批已成功的结果仍会推送与落盘。
+风控保护（2026-12-25 优化）不得回退为「冷却后整批重放」：
+
+- 命中任何风控码都立即停发后续批次（`queryFollowings` 里 `risked.length > 0` 即停），同批已在途的可等返回；自动重查阶段（`stopOnRisk: true`）无论如何都不自动探测。
+- 带 `v_voucher` 的 `-352` 是人工验证类风控：**任何情况下都不自动重试**；`invalidateWbiKeyIfNeeded` 只对「不带 voucher 的纯业务码 `-352`」失效 WBI 缓存，其他风控不得重取 `nav`。
+- 暂停状态持久化在 `bili_risk_gate_v1`（`armRiskHold` / `passRiskProbe` / `consumeRampStep`），所有入口（全量、重试、单项刷新、取关、自动更新）先查闸门。冷却到期后只允许发 **1 个**探测请求；探测未命中风控才解除暂停并按 `RECOVERY_RAMP = [1,1,1,2,2,2]` 逐步回到 3 路并发；再命中则连续次数 +1、冷却翻倍（`COOLDOWN.maxHits = 3` 次自动探测后停止交给人工）。
+- 取关是写操作，探测未通过前一律拒绝，不得拿写请求当探测。全量因风控停发时，未轮到的 UP 主写成 `PAUSED_ITEM_MESSAGE` 占位并可在之后被重试拾起——它们从未发出过请求，不得为它们补发。
 
 自动更新的计时锚点固定为「**上一次全量查询完成**」的时刻（由 `restartAutoUpdateCountdown()` 在写缓存后、失败项自动重查之前重排）：不要改成以任务开始时刻起算，也不要把补查失败项的耗时计入周期。
 

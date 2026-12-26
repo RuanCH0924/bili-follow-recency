@@ -280,7 +280,8 @@ function hideAlert() {
 function showProgress(stage, current, total, eta) {
   $statusBar.classList.remove('is-hidden', 'is-indeterminate');
   $statusStage.textContent = stage;
-  $statusCount.textContent = eta ? `${current}/${total} · ${eta}` : `${current}/${total}`;
+  // total 为 0 时（例如等待全局风控冷却）不显示「0/0」，只显示阶段文案
+  $statusCount.textContent = total > 0 ? (eta ? `${current}/${total} · ${eta}` : `${current}/${total}`) : '';
   const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0;
   // 用 transform 推进，避免每帧触发布局重排
   $progressFill.style.transform = `scaleX(${pct / 100})`;
@@ -824,7 +825,7 @@ async function refreshOneItem(mid) {
 
   if (!resp || resp.ok === false) {
     if (entry.li) entry.li.classList.remove('is-loading');
-    showAlert((resp && resp.error) || '单项刷新失败，请重试');
+    showAlert((resp && (resp.notice || resp.error)) || '单项刷新失败，请重试');
     return;
   }
 
@@ -864,7 +865,7 @@ async function retryFailed() {
   refreshTimeLabels(); // 与单项刷新保持一致：全列表时间基准统一
 
   if (!resp || resp.ok === false) {
-    showAlert((resp && resp.error) || '重新查询失败，请重试');
+    showAlert((resp && (resp.notice || resp.error)) || '重新查询失败，请重试');
     return;
   }
   if (resp.canceled) {
@@ -873,6 +874,8 @@ async function retryFailed() {
   }
   if (resp.total === 0) {
     showNotice('没有需要重新查询的 UP 主');
+  } else if (resp.riskStopped) {
+    showAlert(`已重新查询 ${resp.okCount} 个，还有 ${resp.failCount} 个查询失败；已因风控命中立即停止，剩余条目不再发请求。\n\n${resp.notice || ''}`);
   } else if (resp.failCount === 0) {
     showNotice(`已重新查询 ${resp.okCount} 个 UP 主，全部成功`);
   } else {
@@ -1166,12 +1169,19 @@ $confirmOk.addEventListener('click', async () => {
     closeDialog();
     return;
   }
+  // 取关日志需要记下「取关的是谁」：把列表里当前的昵称随 mids 一起交给后台
+  // （后台拿不到时会回退到本机关注缓存；这里不改变取关请求本身）
+  const names = {};
+  for (const mid of mids) {
+    const name = itemIndex.get(mid)?.item?.name;
+    if (typeof name === 'string' && name.trim()) names[mid] = name;
+  }
   closeDialog();
   hideAlert();
   setBusy(true);
   showProgress('正在取关', 0, mids.length, '');
 
-  const resp = await chrome.runtime.sendMessage({ type: 'unfollow', mids }).catch(() => null);
+  const resp = await chrome.runtime.sendMessage({ type: 'unfollow', mids, names }).catch(() => null);
 
   setBusy(false);
 
@@ -1199,7 +1209,7 @@ $confirmOk.addEventListener('click', async () => {
     showAlert(
       `取关被 B 站风控拦截：成功 ${resp.succeeded.length} 个，失败 ${resp.failed.length} 个。已停止本批剩余操作，避免继续请求加深封禁\n\n` +
       `服务器返回：\n${formatUnfollowErrors(resp.failed)}\n\n` +
-      '请等待几十分钟到数小时后再试；期间可在 www.bilibili.com 上手动取关一个 UP 主，完成 B 站可能要求的人工验证'
+      (resp.notice || '请等待冷却结束后再试；期间可在 www.bilibili.com 上手动取关一个 UP 主，完成 B 站可能要求的人工验证')
     );
   } else {
     showAlert(
@@ -1268,7 +1278,7 @@ function attachStreamListener() {
       } else if (t.status === 'error') {
         setBusy(false);
         hideProgress();
-        showAlert(t.error || '查询失败');
+        showAlert(t.notice || t.error || '查询失败');
       } else {
         setBusy(false);
         hideProgress();
@@ -1375,7 +1385,7 @@ function startQuery() {
       if (resp && resp.ok === false) {
         setBusy(false);
         hideProgress();
-        showAlert(resp.error || '查询失败');
+        showAlert(resp.notice || resp.error || '查询失败');
       }
     })
     .catch(() => {
@@ -1503,7 +1513,7 @@ async function bootstrap() {
     showIndeterminateProgress(task.kind === 'retry' ? '正在重新查询失败的 UP 主' : '后台查询中');
   } else if (task.status === 'error') {
     setBusy(false);
-    showAlert(task.error || '上次查询失败');
+    showAlert(task.notice || task.error || '上次查询失败');
   } else {
     setBusy(false);
     hideProgress();

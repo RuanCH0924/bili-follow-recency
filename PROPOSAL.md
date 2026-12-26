@@ -83,7 +83,8 @@ B 站本身有一套成熟的内容分发系统，关注列表、动态流、首
 - **Chrome 扩展 Manifest V3**
 - **原生 JavaScript**（不引框架，保持轻量）
 - **Chrome Storage API** 做本地缓存与偏好存储
-- **Chrome Cookies API** 读取 `SESSDATA` + `buvid3`
+- **Chrome Cookies API** 读取登录态与设备 Cookie；缺少 `buvid4` 时写入 `.bilibili.com` Cookie
+- **Declarative Net Request** 仅为本扩展发往 `api.bilibili.com` 的请求补齐 `Referer` / `Origin`
 - **Chrome Alarms API** 定时唤醒后台脚本执行「自动更新」（v0.8.3 引入，默认关闭）
 - **Chrome Side Panel API** 侧边栏常驻模式（v0.7 引入，Chrome/Edge 114+）
 
@@ -103,7 +104,7 @@ projects/bili-follow-recency/
     ├── _locales/zh_CN/  # 清单级本地化文案
     ├── background.js    # 后台服务（API 调用 / 任务状态机 / 缓存 / 自动化）
     ├── popup.html/.js/.css        # 弹出层 UI 与逻辑
-    ├── options.html/.js/.css      # 设置页（反风控 + 自动化）
+    ├── options.html/.js/.css      # 设置页（风控后的自动恢复 + 自动化 + 请求诊断）
     └── icons/           # 插件图标
 ```
 
@@ -113,13 +114,14 @@ projects/bili-follow-recency/
 
 | API | 用途 | 鉴权 |
 |---|---|---|
-| `https://api.bilibili.com/x/relation/followings?vmid={uid}&pn=1&ps=50` | 分页拿关注列表 | 需要 `SESSDATA` + `buvid3` |
-| `https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?host_mid={uid}` | UP 主最近动态（防置顶污染的主路径） | 需要 `SESSDATA` + `buvid3` |
-| `https://api.bilibili.com/x/space/upstat?mid={uid}` | UP 主最新投稿时间（fallback，可能被置顶污染） | 需要 `SESSDATA` + `buvid3` |
-| `https://api.bilibili.com/x/frontend/finger/spi` | 申请 `buvid4` 设备标识（缺少时申请一次并长期缓存） | 同上 |
+| `https://api.bilibili.com/x/relation/followings?vmid={uid}&pn=1&ps=50` | 分页拿关注列表 | 浏览器 Cookie（`SESSDATA` + 设备标识）+ WBI 签名 |
+| `https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?host_mid={uid}` | UP 主最近动态（防置顶污染的主路径） | 同上 |
+| `https://api.bilibili.com/x/space/upstat?mid={uid}` | UP 主最新投稿时间（fallback，可能被置顶污染） | 同上 |
+| `https://api.bilibili.com/x/web-interface/nav` | 取 WBI 实时密钥（内存缓存 6 小时） | 浏览器 Cookie；未登录也可能返回密钥 |
+| `https://api.bilibili.com/x/frontend/finger/spi` | 申请 `buvid4` 设备标识（缺少时申请一次并写入 `.bilibili.com` Cookie） | 浏览器 Cookie |
 | `https://api.bilibili.com/x/relation/modify` | 取消关注（`POST`，`act=2`） | 同上 + `bili_jct` |
 
-> `User-Agent` / `Referer` / `Origin` 属浏览器的禁止修改头，JS 设置会被静默忽略，代码中不再尝试设置（v0.8.0 起）。
+> `Cookie` / `User-Agent` / `Referer` / `Origin` 属浏览器的禁止修改头，JS `fetch` 设置会被静默忽略：Cookie 由浏览器容器随 `credentials:'include'` 发送，`Referer` / `Origin` 由限定本扩展与 `api.bilibili.com` 的声明式规则补齐，UA 保持浏览器真实值。
 > 昵称与头像直接取自关注列表接口，立项时设想过的 `/x/space/acc/info` 并未使用。
 
 ### 4.4 关键风险与对策
@@ -133,7 +135,7 @@ projects/bili-follow-recency/
 | SESSDATA 过期 | API 返回 -101 未登录 | 拦截返回码并提示用户重新登录 B 站 |
 | CORS 跨域 | 浏览器拒绝请求 | manifest.json 配置 `host_permissions: ["https://*.bilibili.com/*"]` |
 | popup 反复打开导致重复查询 | 同一会话内多次触发全量查询 | background 维护任务状态机（idle/running/done），popup 打开只"加入监听"不重复触发 |
-| 风控（`-352` 等）导致部分条目失败 | 列表里出现一堆「查询失败」 | v0.8 起提供反风控设置（拟人化节奏 / 并发数 / 熔断冷却 / 设备指纹）；v0.8.3 起可自动重查失败项直到归零 |
+| 风控（`-352` 等）导致部分条目失败 | 列表里出现一堆「查询失败」 | v0.8 起提供反风控能力；v0.8.3 起可自动重查失败项直到归零；拟人化节奏、设备指纹补全（写入浏览器 Cookie）、WBI 签名、来源请求头与 3 路并发已内化为固定策略；命中即停、跨任务持久化冷却、冷却后单请求探测与阶梯恢复为固定保护；仅「风控后的自动恢复」保留为用户开关（未发布） |
 | MV3 后台脚本被回收 | 定时任务不执行 | 自动更新改用 `chrome.alarms` 定时唤醒，而不是 `setInterval` |
 
 ---
