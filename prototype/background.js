@@ -49,8 +49,8 @@ const COOLDOWN = {
 };
 
 // ---- 风控暂停闸门（持久化在 chrome.storage.local，跨任务、跨 Service Worker 重启生效）----
-// 命中任何风控码后 held=true：在冷却结束前不发任何请求；
-// 冷却结束后：自动更新跳过，取关拒绝，手动重试 / 单项刷新只先用 1 个业务请求做探测。
+// 命中任何风控码后 held=true。冷却只是软提醒：用户主动点重试 / 单项刷新 / 再次确认取关时照常放行，
+// 只先用 1 个业务请求做探测；自动更新在冷却中整轮跳过，手动全量刷新等冷却结束后再继续。
 // 探测请求未被风控拦截 => 视为通过，退出 held 并按 RECOVERY_RAMP 逐步恢复并发；
 // 探测再次被风控拦截 => 继续冷却（连续命中次数 +1，冷却时长翻倍）。
 const RISK_GATE_KEY = 'bili_risk_gate_v1';
@@ -401,41 +401,73 @@ function riskGateRemainingMs(gate, now = Date.now()) {
   return gate && gate.held ? Math.max(0, (Number(gate.holdUntil) || 0) - now) : 0;
 }
 
-function riskCodeLabel(gate) {
-  if (gate.lastCode !== null && gate.lastCode !== undefined) {
-    return `code=${gate.lastCode}${gate.lastHttpStatus ? ` / HTTP ${gate.lastHttpStatus}` : ''}${gate.lastHasVoucher ? '，带 v_voucher' : ''}`;
-  }
-  if (gate.lastKind === 'html') return 'HTML 拦截页';
-  return gate.lastKind ? String(gate.lastKind) : '风控拦截';
+// ---- 提示条文案（结构化，由 popup 分块渲染）----
+// task.notice / resp.notice 可以是纯文本，也可以是下面的结构化对象：
+//   title 发生了什么（醒目主句）；meta 只放一个短错误码（小字，没有就不显示）；
+//   steps 用户接下来要做的事（按顺序编号）；hint 只在确有用户需要的信息时用（如失败原因）。
+// 风控类提示一律走结构化：一句话说清状态，再把用户要做的事拆成步骤，避免一整段红字。
+// 只写用户要做的事；程序内部怎么探测、怎么冷却、怎么翻倍一律不写进提示（用户不需要知道，也不用管）。
+// action: 'verify' 时 popup 会把「去「某某UP」的动态验证 ↗」链接插为第 1 步，steps 直接从第 2 步写起。
+// 顶部统计区那枚按钮的名字：它会把所有还没拿到数据的 UP 主（查询失败的 + 风控暂停尚未查询的）再查一遍，
+// 所以叫「尝试继续查询」而不是「重试 N 个失败」——后者会让人以为只重查失败的几条。
+const PRIMARY_RETRY_LABEL = '尝试继续查询';
+
+// 提示条的小字行只放一个短错误码，不再叠加重试计数 / 剩余失败数 / 「明细见请求诊断」之类的附注
+function riskAlertMeta(gate) {
+  const g = gate || {};
+  if (g.lastCode !== null && g.lastCode !== undefined) return `错误码 ${g.lastCode}`;
+  return '';
 }
 
-// 冷却未结束时用户点了重试 / 单项刷新 / 取关时的即时报错（不发送任何请求）
-function describeRiskGateBlock(gate) {
-  const leftSec = Math.max(1, Math.ceil(riskGateRemainingMs(gate) / 1000));
-  const parts = [`风控冷却中：还需约 ${leftSec} 秒才能重试（上次命中 ${riskCodeLabel(gate)}）。`];
-  if (gate.needsHuman) parts.push('请先在 B 站页面（点任一失败 UP 主主页即可）完成人工验证，程序不会自动破解验证码。');
-  parts.push('冷却结束后重试只会先发送 1 个探测请求，确认不再被风控后再逐步恢复并发。');
-  return parts.join('');
-}
+// 冷却只是「建议等待」：用户主动点重试 / 刷新 / 再次确认取关时照常放行（先发 1 个请求试探，仍被拦会继续冷却并翻倍）。
+// 自动更新 / 自动恢复继续遵守冷却，不会被用户操作以外的东西触发。
+// 需要人工验证的提示统一带 action: 'verify'，由 popup 解析成可点击的 B 站动态页链接。
 
-// 因风控停止任务时给用户的操作指引（写入 task.notice 或作为错误文案展示）
+// 查询 / 重试 / 单项刷新命中风控、任务被迫停止时的操作指引（task.notice 或 resp.notice）
 function buildRiskStopNotice(gate, { gaveUp = false } = {}) {
-  const label = riskCodeLabel(gate);
+  const meta = riskAlertMeta(gate);
   const leftSec = Math.max(1, Math.ceil(riskGateRemainingMs(gate) / 1000));
   if (gate.lastHasVoucher) {
-    return `触发 B 站风控（${label}）：已立即停止后续所有请求。`
-      + '请打开 B 站页面（点击任一「查询失败」的 UP 主进入其主页即可）完成可能出现的人工验证，程序不会自动破解验证码。'
-      + `冷却约 ${leftSec} 秒后，回来点「重试失败项」或单项刷新：恢复时会先只发 1 个探测请求，通过后再单路逐步恢复并发；若仍被风控会继续冷却。`
-      + '错误码明细见设置页「请求诊断」。';
+    return {
+      title: '触发 B 站风控，已暂停查询',
+      meta,
+      action: 'verify',
+      steps: [`建议片刻后再点击「${PRIMARY_RETRY_LABEL}」`]
+    };
   }
   if (gaveUp) {
-    return `自动恢复已停止：连续 ${gate.consecutiveHits} 次冷却后的探测仍触发 B 站风控（${label}），已停止发送后续请求。`
-      + `请先到 B 站页面完成可能出现的人工验证，待冷却约 ${leftSec} 秒后再手动重试；重试时仍只会先发 1 个探测请求。`
-      + '错误码明细见设置页「请求诊断」。';
+    return {
+      title: '自动恢复已停止，查询已暂停',
+      meta,
+      action: 'verify',
+      steps: [`建议片刻后再点击「${PRIMARY_RETRY_LABEL}」`]
+    };
   }
-  return `触发 B 站风控（${label}）：已立即停止后续所有请求。`
-    + `请等待约 ${leftSec} 秒冷却（可同时在 B 站页面完成可能出现的人工验证），之后再手动重试。`
-    + '重试时会先只发 1 个探测请求，通过后再单路逐步恢复并发。错误码明细见设置页「请求诊断」。';
+  return {
+    title: '触发 B 站风控，已暂停查询',
+    meta,
+    steps: [
+      `建议先等约 ${leftSec} 秒`,
+      `想现在试，点顶部「${PRIMARY_RETRY_LABEL}」`
+    ]
+  };
+}
+
+// 批量取关途中命中风控：取关是写操作，要先让查询恢复再继续
+function buildUnfollowRiskStopNotice(gate) {
+  const leftSec = Math.max(1, Math.ceil(riskGateRemainingMs(gate) / 1000));
+  const needsVerify = Boolean(gate.lastHasVoucher || gate.needsHuman);
+  const steps = [];
+  steps.push(needsVerify
+    ? '建议片刻后再点右上角「刷新」恢复查询'
+    : `建议等约 ${leftSec} 秒后点右上角「刷新」恢复查询`);
+  steps.push('查询恢复后再点「批量取关」');
+  return {
+    title: '取关被 B 站风控拦截',
+    meta: riskAlertMeta(gate),
+    ...(needsVerify ? { action: 'verify' } : {}),
+    steps
+  };
 }
 
 // 只读取用户可调的熔断开关；旧版本留下的 pacing / deviceId / concurrency 一律忽略
@@ -1173,7 +1205,7 @@ async function cooldownAfterRisk({ mid, runId, state, current, total, waitMs }) 
       type: 'progress',
       payload: {
         mid, runId, stage: 'cooldown', current, total, etaMs: 0,
-        label: `触发 B 站风控，已停止发送；${left} 秒后仅发送 1 个探测请求（连续第 ${state.cooldownHit} 次命中）`
+        label: `触发 B 站风控，已暂停查询 · ${left} 秒后自动继续`
       }
     });
     await sleep(1000);
@@ -1406,23 +1438,33 @@ async function autoRetryFailed({ mid, runId, signal, cooldown, state, items, dia
   }
 }
 
-// 停止重查时给用户的手动操作指引（风控熔断与「连续无进展」共用同一套动作）
-const MANUAL_VERIFY_HINT = '请点击列表中任意一个「查询失败」的 UP 主进入其主页，'
-  + '在打开的 B 站页面里完成人工操作验证（这一步程序无法代替你），然后回来点「N 个失败」重新查询。';
-
-// 自动重查提前结束时给用户的可操作提示，写入 task.notice 由 popup 展示
+// 自动重查提前结束时给用户的可操作提示（结构化），写入 task.notice 由 popup 展示
 function buildAutoRetryNotice({ left, stopped, riskGate }) {
   if (stopped === 'risk') {
-    return `自动重查已停止：本轮命中 B 站风控，仍有 ${left} 个 UP 主查询失败。`
-      + buildRiskStopNotice(riskGate || {});
+    const base = buildRiskStopNotice(riskGate || {});
+    return {
+      title: '自动重查已停止，查询已暂停',
+      meta: riskAlertMeta(riskGate),
+      ...(base.action ? { action: base.action } : {}),
+      steps: base.steps
+    };
   }
   if (stopped === 'stuck') {
-    return `自动重查已停止：连续 ${AUTO_RETRY_STUCK_ROUNDS} 轮失败数没有减少，`
-      + `仍有 ${left} 个 UP 主查询失败。这通常是 B 站要求人工操作验证，程序无法自行通过。`
-      + MANUAL_VERIFY_HINT;
+    return {
+      title: '自动重查已停止',
+      meta: `还有 ${left} 个失败`,
+      action: 'verify',
+      steps: [`建议片刻后再点击「${PRIMARY_RETRY_LABEL}」`]
+    };
   }
-  return `自动重查已达 ${AUTO_RETRY_MAX_ROUNDS} 轮上限，仍有 ${left} 个 UP 主查询失败。`
-    + '可在列表里点「N 个失败」手动重试，或稍后再执行一次完整查询。';
+  return {
+    title: `自动重查已达 ${AUTO_RETRY_MAX_ROUNDS} 轮上限`,
+    meta: `还有 ${left} 个失败`,
+    steps: [
+      `点顶部「${PRIMARY_RETRY_LABEL}」`,
+      '或稍后点右上角刷新'
+    ]
+  };
 }
 
 // 启动一次查询：每次调用都会让上一次运行失效
@@ -1469,10 +1511,10 @@ async function runTask(mid, mode = 'full', trigger = 'manual') {
   const state = { cooldownHit: 0 };
   // 声明在 try 外，catch 里也要用它做诊断摘要的总数
   let followings = null;
-  // 冷却等待期间才向 popup 推送进度文案（避免正常任务被覆盖成倒计时）
+  // 全量刷新在冷却中等待时才向 popup 推送倒计时进度（避免正常任务被覆盖）
   let waitDiag = false;
 
-  // 风控冷却期间等待：冷却结束也不会重放整批，只由 queryFollowings 发送 1 个探测请求
+  // 仅用于「全量刷新」：全量需要先拉关注列表（可能多页），不适合在冷却中立即发，仍等冷却结束再继续
   const waitForGate = async () => {
     while (true) {
       const gate = await loadRiskGate();
@@ -1484,7 +1526,7 @@ async function runTask(mid, mode = 'full', trigger = 'manual') {
           type: 'progress',
           payload: {
             mid, runId, stage: 'cooldown', current: 0, total: 0, etaMs: 0,
-            label: `B 站风控冷却中（${riskCodeLabel(gate)}），还需约 ${Math.ceil(left / 1000)} 秒；结束后仅发送 1 个探测请求`
+            label: `风控冷却中 · 约 ${Math.ceil(left / 1000)} 秒后自动继续`
           }
         });
       }
@@ -1515,17 +1557,18 @@ async function runTask(mid, mode = 'full', trigger = 'manual') {
       }
     }
 
-    // ---- 风控暂停闸门：冷却未结束前不发任何请求 ----
+    // ---- 风控冷却只是软提醒：用户主动点「尝试继续查询」/ 单项刷新 / 再次确认取关时照常执行 ----
+    // 这些入口在闸门仍 held 时只先发 1 个试探请求：成功即解除暂停并阶梯恢复，仍被拦则继续冷却并翻倍。
+    // 只有自动更新（非用户操作）在冷却中整轮跳过；全量刷新需要先拉多页关注列表，仍先等冷却结束再继续。
     const gateNow = await loadRiskGate();
     if (gateNow.held) {
       const left = riskGateRemainingMs(gateNow);
-      if (isRetry && left > 0) {
-        // 手动批量重试在冷却中：直接告知还需等多久，不空等、更不发请求
-        throw new Error(describeRiskGateBlock(gateNow));
-      }
       if (!isRetry && trigger === 'auto' && left > 0) {
         // 自动更新到点但仍在冷却：本轮跳过，不探测
-        const notice = `自动更新已跳过：正在风控冷却（${riskCodeLabel(gateNow)}），还需约 ${Math.ceil(left / 1000)} 秒。`;
+        const notice = {
+          title: '自动更新本轮已跳过',
+          meta: `风控冷却中 · 还需约 ${Math.ceil(left / 1000)} 秒`
+        };
         task.status = 'done';
         task.notice = notice;
         task.finishedAt = Date.now();
@@ -1533,11 +1576,12 @@ async function runTask(mid, mode = 'full', trigger = 'manual') {
         await finalize({ ended: 'skipped', total: 0, ok: 0, riskFailed: 0, otherFailed: 0 });
         return { ok: true, skipped: 'risk-gate', notice };
       }
-      // 手动全量刷新 / 已到冷却时间的任务：等待冷却结束，随后只发单请求探测
-      waitDiag = true;
-      if (!(await waitForGate())) {
-        await finalize({ ended: 'canceled', total: followings ? followings.length : null, ...countsOf([]) });
-        return { ok: true, canceled: true };
+      if (!isRetry) {
+        waitDiag = true;
+        if (!(await waitForGate())) {
+          await finalize({ ended: 'canceled', total: followings ? followings.length : null, ...countsOf([]) });
+          return { ok: true, canceled: true };
+        }
       }
     }
 
@@ -1599,7 +1643,7 @@ async function runTask(mid, mode = 'full', trigger = 'manual') {
     }
 
     // 全量查询因风控停发：把尚未轮到的 UP 主写成占位失败项，列表仍能看到完整名单与真实进度，
-    // 这些条目也会被「重试失败项」重新拾起（它们从未发出过请求，不会重复请求）
+    // 这些条目也会被「尝试继续查询」重新拾起（它们从未发出过请求，不会重复请求）
     if (riskStopped && items.length < followings.length) {
       for (const up of followings.slice(items.length)) {
         collectedItems.push({ mid: up.mid, name: up.uname, face: up.face, error: PAUSED_ITEM_MESSAGE });
@@ -1690,13 +1734,9 @@ async function refreshOne(mid) {
       await failDiag(error);
       return { ok: false, error };
     }
-    // 风控暂停闸门：冷却尚未结束时直接告知还需等待多久，不发送任何请求
+    // 风控冷却只是软提醒：单项刷新是用户主动重试，照常发出 1 个请求。
+    // 若闸门仍 held，这次成功就视为探测通过（passRiskProbe）；再被拦则继续冷却并翻倍。
     const gateBefore = await loadRiskGate();
-    if (gateBefore.held && riskGateRemainingMs(gateBefore) > 0) {
-      const error = describeRiskGateBlock(gateBefore);
-      await failDiag(error);
-      return { ok: false, error };
-    }
     await loadDeviceCookies(diag);
     const stat = await fetchUpLatestWithRetry(mid, null, diag);
     // 请求成功说明这一刻未被风控：若之前处于暂停（冷却已过），此次单项刷新就是一次通过的探测
@@ -1811,11 +1851,11 @@ async function unfollowBatch(mids, names = {}) {
   if (!csrf) {
     return { ok: false, error: '未找到 bili_jct，请先在 www.bilibili.com 登录' };
   }
-  // 取关是写操作：风控暂停期间（包括冷却刚结束、探测尚未通过时）一律拒绝，不拿写请求当探测
+  // 风控冷却只是软提醒：用户明确再次确认「批量取关」时照常执行，不再整批拒绝。
+  // 若此时闸门仍 held，本批第一笔成功的取关请求就视为一次通过的试探：解除暂停并进入恢复阶梯；
+  // 第一笔若再被风控拦截，照常立即停发并继续冷却（命中次数 +1、冷却翻倍）。
   const gateBefore = await loadRiskGate();
-  if (gateBefore.held) {
-    return { ok: false, error: describeRiskGateBlock(gateBefore) };
-  }
+  let gateCleared = !gateBefore.held;
 
   const diag = makeDiag('unfollow');
   diag.startedAt = Date.now();
@@ -1838,6 +1878,10 @@ async function unfollowBatch(mids, names = {}) {
       if (data.code === 0) {
         succeeded.push(mid);
         targets[i].result = 'ok';
+        if (!gateCleared) {
+          await passRiskProbe();
+          gateCleared = true;
+        }
       } else {
         error = `code=${data.code} ${data.message || ''}`.trim();
         if (RISK_CODES.has(data.code)) {
@@ -1880,7 +1924,9 @@ async function unfollowBatch(mids, names = {}) {
     otherFailed: failed.length - riskFailed,
     targets
   }).catch(() => {});
-  const notice = riskHit !== null ? buildRiskStopNotice(await loadRiskGate()) : null;
+  const notice = riskHit !== null
+    ? buildUnfollowRiskStopNotice(await loadRiskGate(), { succeeded: succeeded.length, failed: failed.length })
+    : null;
   return { ok: true, succeeded, failed, riskHit, notice };
 }
 

@@ -118,7 +118,7 @@ popup 与 background **只能**通过 `chrome.runtime.sendMessage` 通信，消�
 | options → background | `diag-clear` | 清空本机诊断记录（移除 `bili_diag_v1`，累计计数与任务编号归零） |
 | background → popup | `item` | 单个 UP 主的查询结果，payload 为 `{ mid, runId, item }` |
 | background → popup | `progress` | 查询进度，payload 含 `mid` / `runId` / `stage` / `current` / `total` / `etaMs` / `label`；`stage` 取值 `followings` / `stats` / `cooldown`（风控冷却或等待全局闸门，`total` 为 0 时 popup 不显示 `current/total`）/ `auto-wait`（自动重查倒计时） |
-| background → popup | `task-state` | 任务状态变更，payload 为 `{ status, kind, mid, runId, error, notice }`（`notice` 用于「任务成功结束但需用户手动处理」的提示，如自动重查无进展时的人工验证指引） |
+| background → popup | `task-state` | 任务状态变更，payload 为 `{ status, kind, mid, runId, error, notice }`（`notice` 用于「任务成功结束但需用户手动处理」或风控停发的提示，可以是纯文本，也可以是结构化对象 `{ title, meta?, steps?, action?, hint? }`；`action: 'verify'` 时 popup 用 `resolveVerifyLink()` 生成指向该 UP 主**动态页**的验证链接并渲染为第 1 步，取关场景可带 `verifyMid` 指定触发风控的对象；风控类通知不带 `hint`） |
 | background → popup | `unfollow-progress` | 批量取关进度，payload 为 `{ current, total, mid, ok, error }` |
 
 **重要**：所有 background → popup 的推送都必须携带 `mid`（和 `runId`），popup 端据此过滤，否则切换 UID 时会出现数据串台。
@@ -149,8 +149,12 @@ popup 与 background **只能**通过 `chrome.runtime.sendMessage` 通信，消�
 
 - 命中任何风控码都立即停发后续批次（`queryFollowings` 里 `risked.length > 0` 即停），同批已在途的可等返回；自动重查阶段（`stopOnRisk: true`）无论如何都不自动探测。
 - 带 `v_voucher` 的 `-352` 是人工验证类风控：**任何情况下都不自动重试**；`invalidateWbiKeyIfNeeded` 只对「不带 voucher 的纯业务码 `-352`」失效 WBI 缓存，其他风控不得重取 `nav`。
-- 暂停状态持久化在 `bili_risk_gate_v1`（`armRiskHold` / `passRiskProbe` / `consumeRampStep`），所有入口（全量、重试、单项刷新、取关、自动更新）先查闸门。冷却到期后只允许发 **1 个**探测请求；探测未命中风控才解除暂停并按 `RECOVERY_RAMP = [1,1,1,2,2,2]` 逐步回到 3 路并发；再命中则连续次数 +1、冷却翻倍（`COOLDOWN.maxHits = 3` 次自动探测后停止交给人工）。
-- 取关是写操作，探测未通过前一律拒绝，不得拿写请求当探测。全量因风控停发时，未轮到的 UP 主写成 `PAUSED_ITEM_MESSAGE` 占位并可在之后被重试拾起——它们从未发出过请求，不得为它们补发。
+- 暂停状态持久化在 `bili_risk_gate_v1`（`armRiskHold` / `passRiskProbe` / `consumeRampStep`），所有入口（全量、重试、单项刷新、取关、自动更新）先查闸门。**冷却只是软提醒，不得回退成拒绝用户**：用户主动点「尝试继续查询」、单项刷新或再次确认批量取关时照常放行，闸门仍 held 时只允许发 **1 个**试探请求；成功才解除暂停并按 `RECOVERY_RAMP = [1,1,1,2,2,2]` 逐步回到 3 路并发，再命中则立即停发、连续次数 +1、冷却翻倍（`COOLDOWN.maxHits = 3` 次自动探测后停止交给人工）。只有自动更新（非用户操作）在冷却中整轮跳过；手动全量刷新仍等冷却到期后以 1 个探测请求开始。
+- 取关是写操作，但仍受「用户主动确认即可重试」约束：冷却中用户再次确认「批量取关」时照常从第一个对象开始，第一笔成功即 `passRiskProbe()` 解除暂停；第一笔被风控拦截则立即停发剩余对象并继续冷却翻倍。不得在无用户确认时自动重发取关。全量因风控停发时，未轮到的 UP 主写成 `PAUSED_ITEM_MESSAGE` 占位并可在之后被重试拾起——它们从未发出过请求，不得为它们补发。
+- 风控报警（`action: 'verify'`）必须带可点击的验证链接，不能再只写「点任一失败的 UP 主」让用户自己找；链接必须是该 UP 主的**动态页** `https://space.bilibili.com/<mid>/dynamic`（个人空间首页不会触发验证），并渲染为有序列表的**第 1 步**（`steps` 不再重复写「点链接验证」）；取关用 `verifyMid` 指向触发风控的对象，无失败项时回退 `https://www.bilibili.com/`，统一 `target="_blank" rel="noopener noreferrer"`，用 `textContent` / `setAttribute` 写入。
+- 风控报警的小字行（`meta`）只放**一个**错误码（`riskAlertMeta()` → `错误码 -352`）。不得再拼「已重试 X 个 · 还有 Y 个失败」、成功/失败计数或「明细见『请求诊断』」附注；无错误码时不显示小字。前端 `retryFailed()` 复用后台 `resp.notice.meta`，不得自行加计数前缀。
+- 顶部统计区与失败分组头的按钮文案统一为「**尝试继续查询**」（`PRIMARY_RETRY_LABEL`，background 与 popup 各一份）。它实际重查的是缓存里所有失败条目——查询失败的加上「风控暂停，尚未查询」的占位；不得改名回「重试 N 个失败」「全部重试」「N 个失败」，也不得改回下划线文字链接。统计区按钮的 `title` 必须如实说明剩余条目构成（有占位时写「X 个查询失败、Y 个尚未查询」）；`aria-label` 为「尝试继续查询（N 个 UP 主）」。样式保持红色描边胶囊按钮，窄侧边栏允许整枚换行。
+- 提示条只写用户要做的事。**禁止**在 `notice.hint`、`steps`、任务进度文案里写程序内部怎么处理（先试 1 个请求、探测、阶梯恢复、冷却翻倍、第几次命中、「验证需要你手动完成」之类）；这些只留在代码注释、开发者文档与设置页开关说明里。`hint` 仅用于失败原因等用户确实需要的信息。
 
 自动更新的计时锚点固定为「**上一次全量查询完成**」的时刻（由 `restartAutoUpdateCountdown()` 在写缓存后、失败项自动重查之前重排）：不要改成以任务开始时刻起算，也不要把补查失败项的耗时计入周期。
 

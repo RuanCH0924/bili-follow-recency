@@ -302,9 +302,9 @@ header {
   font-size: var(--fs-sm);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* 空间不够时允许整枚「重试 N 个失败」按钮换到下一行，不用省略号把它裁掉 */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* 数据时效：超过阈值转为警示色 */
@@ -322,22 +322,30 @@ header {
   font-weight: 600;
 }
 
-/* 统计里的失败数可点击，一键重试全部失败项 */
+/* 统计里的失败数：一枚可直接点的胶囊按钮，文案写明点击结果（立即重试 N 个失败项） */
 .stats-retry {
-  padding: 0;
-  border: none;
-  background: none;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  margin-left: 2px;
+  padding: 0 8px;
+  border: 1px solid rgba(198, 40, 40, 0.32);
+  border-radius: var(--r-pill);
+  background: rgba(198, 40, 40, 0.07);
   color: var(--state-danger);
   font-family: inherit;
   font-size: inherit;
-  font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out),
+              border-color var(--dur-fast) var(--ease-out);
 }
 
 .stats-retry:hover {
-  opacity: 0.75;
+  background: rgba(198, 40, 40, 0.14);
+  border-color: rgba(198, 40, 40, 0.5);
 }
 
 /* === 工具行 === */
@@ -658,6 +666,82 @@ header {
   white-space: pre-line;
   max-height: 42vh;
   overflow-y: auto;
+}
+
+/* 结构化提示（风控指引等）：醒目标题 + 小字元信息 + 编号步骤 + 弱化尾注，替代一整段红字 */
+.alert-title {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--state-danger);
+}
+
+.alert-meta {
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.alert-steps {
+  margin-top: var(--sp-2);
+  padding-left: 1.55em;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.alert-steps li + li {
+  margin-top: 3px;
+}
+
+.alert-steps li::marker {
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 第 1 步是验证链接时：编号与按钮同一行，链接本身是醒目的实心按钮，一眼就知道要点它 */
+.alert-steps li.alert-step-verify {
+  margin-top: 1px;
+}
+
+/* 报警里的直达链接：做成主按钮样式，明确可以点击并会在新标签页打开该 UP 主的 B 站动态页 */
+.alert-verify {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--brand-solid);
+  color: #ffffff;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.alert-verify:hover {
+  background: var(--brand-solid-hover);
+}
+
+.alert-verify:focus-visible {
+  outline: 2px solid var(--brand-solid);
+  outline-offset: 2px;
+}
+
+.alert-hint {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  /* 提示条底色带 7% 红，三级墨色在这里只有 4.41:1，降到次级墨色保证 ≥4.5:1 */
+  color: var(--text-secondary);
 }
 
 .alert-close {

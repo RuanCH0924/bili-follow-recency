@@ -35,6 +35,12 @@ const GROUP_LABEL = new Map(GROUPS.map(g => [g.key, g.label.split(' · ')[0]]));
 // 老版本缓存里只有文案、没有 noDynamic 标记，这里兜底识别，避免升级后这些条目仍被当作查询失败
 const NO_DYNAMIC_MESSAGE = '该 UP 主无公开动态';
 
+// 统计区那枚按钮的名字（与 background.js 的 PRIMARY_RETRY_LABEL 保持一致）：
+// 它会把所有还没拿到数据的 UP 主再查一遍——查询失败的 + 风控暂停尚未查询的——所以叫「尝试继续查询」。
+const PRIMARY_RETRY_LABEL = '尝试继续查询';
+// 与 background.js 的 PAUSED_ITEM_MESSAGE 一致：全量查询因风控中途停发时，未轮到的条目写成这个占位
+const PAUSED_ITEM_MESSAGE = '风控暂停，尚未查询';
+
 // ---- 内联图标（统一 currentColor，避免 emoji 跨平台渲染不一致）----
 const ICON = {
   reload: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>',
@@ -160,7 +166,10 @@ function updateStats() {
     return;
   }
 
-  const errorCount = Array.from(itemIndex.values()).filter(v => isErrorItem(v.item)).length;
+  const errorEntries = Array.from(itemIndex.values()).filter(v => isErrorItem(v.item));
+  const errorCount = errorEntries.length;
+  // 其中有多少条是「风控暂停，尚未查询」的占位（从未发出过请求，不是真的查失败）
+  const pausedCount = errorEntries.filter(v => v.item.error === PAUSED_ITEM_MESSAGE).length;
   // 「已查询」统计的是真正拿到数据的条数，失败的条目不计入：
   // 这样批量重试把失败项救回来后，这个数字会跟着涨，能直观看出重试的成效
   const okCount = queried - errorCount;
@@ -176,8 +185,13 @@ function updateStats() {
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'stats-retry';
-    retry.textContent = `${errorCount} 个失败`;
-    retry.title = '点击重新查询这些失败的 UP 主';
+    // 按钮实际会把所有还没拿到数据的 UP 主都继续查一遍（包括风控时尚未轮到的占位条目），
+    // 因此不写「重试 N 个失败」；停在「尝试继续查询」，悬停 title 里说清剩余条目各是什么状态
+    retry.textContent = PRIMARY_RETRY_LABEL;
+    retry.title = pausedCount > 0
+      ? `点击继续查询剩余 ${errorCount} 个 UP 主（${errorCount - pausedCount} 个查询失败、${pausedCount} 个尚未查询；在后台运行，可关闭弹窗）`
+      : `点击重新查询这 ${errorCount} 个失败的 UP 主（在后台运行，可关闭弹窗）`;
+    retry.setAttribute('aria-label', `${PRIMARY_RETRY_LABEL}（${errorCount} 个 UP 主）`);
     retry.addEventListener('click', retryFailed);
     $stats.appendChild(retry);
   }
@@ -221,6 +235,110 @@ function replayAnimation(el, cls) {
   el.classList.add(cls);
 }
 
+// 需要人工验证时，报警第 1 步就是可点击的 B 站动态页链接：
+// 优先打开当前列表里第一个风控失败的 UP 主的动态页（https://space.bilibili.com/<mid>/dynamic），
+// 只有动态页才会触发人工验证；列表里没有可用条目时回退到 B 站首页。这里只是拼出链接地址，不发请求。
+function itemByMid(mid) {
+  const entry = itemIndex.get(mid);
+  if (entry && entry.item) return entry.item;
+  for (const [key, value] of itemIndex.entries()) {
+    if (String(key) === String(mid) && value && value.item) return value.item;
+  }
+  return null;
+}
+
+// notice.verifyMid：取关途中被风控时，popup 会指明是哪个失败对象触发的风控（优先用它）；
+// 其余场景按列表顺序取第一个风控失败项；都找不到时回退 B 站首页。
+function resolveVerifyLink(notice) {
+  const explicitMid = notice && notice.verifyMid !== undefined && notice.verifyMid !== null ? String(notice.verifyMid) : '';
+  if (/^\d+$/.test(explicitMid)) {
+    const explicitItem = itemByMid(explicitMid);
+    const name = explicitItem && typeof explicitItem.name === 'string' ? explicitItem.name.trim() : '';
+    return makeVerifyLink(explicitMid, name);
+  }
+  let fallback = null;
+  let preferred = null;
+  for (const entry of itemIndex.values()) {
+    const item = entry && entry.item;
+    if (!item || !isErrorItem(item)) continue;
+    const mid = item.mid === null || item.mid === undefined ? '' : String(item.mid);
+    if (!/^\d+$/.test(mid)) continue;
+    if (!fallback) fallback = item;
+    if (typeof item.error === 'string' && item.error.includes('风控')) { preferred = item; break; }
+  }
+  const target = preferred || fallback;
+  if (!target) {
+    return {
+      href: 'https://www.bilibili.com/',
+      label: '打开 B 站首页去验证 ↗',
+      title: '在新标签页打开 B 站，完成可能出现的人工验证'
+    };
+  }
+  return makeVerifyLink(String(target.mid), typeof target.name === 'string' ? target.name.trim() : '');
+}
+
+function makeVerifyLink(mid, rawName) {
+  const chars = Array.from(rawName);
+  const shortName = chars.length > 12 ? chars.slice(0, 12).join('') + '…' : rawName;
+  return {
+    href: `https://space.bilibili.com/${mid}/dynamic`,
+    label: shortName ? `去「${shortName}」的动态验证 ↗` : '打开该 UP 主的动态页验证 ↗',
+    title: rawName
+      ? `在新标签页打开「${rawName}」的 B 站动态页，完成可能出现的人工验证`
+      : '在新标签页打开该 UP 主的 B 站动态页，完成可能出现的人工验证'
+  };
+}
+
+// 结构化提示（风控指引等）：{ title, meta?, steps?, action?, hint? }
+// 逐块用 DOM API 写入 textContent（不拼 innerHTML）；普通字符串提示仍走下面的原路径
+function renderStructuredAlert(notice) {
+  $alertText.textContent = '';
+  if (notice.title) {
+    const title = document.createElement('div');
+    title.className = 'alert-title';
+    title.textContent = String(notice.title);
+    $alertText.appendChild(title);
+  }
+  if (notice.meta) {
+    const meta = document.createElement('div');
+    meta.className = 'alert-meta';
+    meta.textContent = String(notice.meta);
+    $alertText.appendChild(meta);
+  }
+  const hasSteps = Array.isArray(notice.steps) && notice.steps.length > 0;
+  if (hasSteps || notice.action === 'verify') {
+    const list = document.createElement('ol');
+    list.className = 'alert-steps';
+    if (notice.action === 'verify') {
+      // 第 1 步就是真实可点击的 <a>：新标签页打开该 UP 主的动态页，不在弹窗里跳走
+      const target = resolveVerifyLink(notice);
+      const li = document.createElement('li');
+      li.className = 'alert-step-verify';
+      const link = document.createElement('a');
+      link.className = 'alert-verify';
+      link.href = target.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = target.label;
+      link.title = target.title;
+      li.appendChild(link);
+      list.appendChild(li);
+    }
+    for (const step of (hasSteps ? notice.steps : [])) {
+      const li = document.createElement('li');
+      li.textContent = String(step);
+      list.appendChild(li);
+    }
+    $alertText.appendChild(list);
+  }
+  if (notice.hint) {
+    const hint = document.createElement('div');
+    hint.className = 'alert-hint';
+    hint.textContent = String(notice.hint);
+    $alertText.appendChild(hint);
+  }
+}
+
 function showAlert(msg) {
   clearAlertTimer();
   if (alertHideTimer) {
@@ -230,7 +348,8 @@ function showAlert(msg) {
   $alert.classList.remove('is-info');
   $alert.classList.add('is-error');
   $alertIcon.innerHTML = ICON.warn;
-  $alertText.textContent = msg;
+  if (msg && typeof msg === 'object') renderStructuredAlert(msg);
+  else $alertText.textContent = msg;
   $alert.classList.remove('is-hidden', 'is-leaving');
   replayAnimation($alert, 'is-entering');
 }
@@ -562,13 +681,14 @@ function buildGroupShell() {
     count.className = 'group-count';
     head.append(dot, name, count);
 
-    // 「查询失败」组提供一个批量重试入口
+    // 「查询失败」组提供同一个「尝试继续查询」入口（和统计区按钮做的是同一件事）
     if (grp.key === 'error') {
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'group-retry';
-      retry.textContent = '全部重试';
-      retry.title = '重新查询所有失败的 UP 主';
+      retry.textContent = PRIMARY_RETRY_LABEL;
+      retry.title = '继续查询尚未拿到数据的 UP 主（含查询失败与风控暂停尚未查询的；在后台运行，可关闭弹窗）';
+      retry.setAttribute('aria-label', '尝试继续查询未完成的 UP 主');
       retry.addEventListener('click', retryFailed);
       head.appendChild(retry);
     }
@@ -875,11 +995,32 @@ async function retryFailed() {
   if (resp.total === 0) {
     showNotice('没有需要重新查询的 UP 主');
   } else if (resp.riskStopped) {
-    showAlert(`已重新查询 ${resp.okCount} 个，还有 ${resp.failCount} 个查询失败；已因风控命中立即停止，剩余条目不再发请求。\n\n${resp.notice || ''}`);
+    if (resp.notice && typeof resp.notice === 'object') {
+      // 风控停发：标题、小字（只有错误码）、步骤全部沿用后台给的结构化指引；
+      // 不再往小字里拼「已重试 X 个 · 还有 Y 个失败」之类的计数
+      showAlert({
+        title: resp.notice.title,
+        ...(resp.notice.meta ? { meta: resp.notice.meta } : {}),
+        ...(resp.notice.action ? { action: resp.notice.action } : {}),
+        steps: resp.notice.steps
+      });
+    } else {
+      // 旧版后台只回纯文本时也按同样的分步样式展示（正常不会走到这里）
+      showAlert({
+        title: '触发 B 站风控，已暂停查询',
+        action: 'verify',
+        steps: [`建议片刻后再点击「${PRIMARY_RETRY_LABEL}」`]
+      });
+    }
   } else if (resp.failCount === 0) {
     showNotice(`已重新查询 ${resp.okCount} 个 UP 主，全部成功`);
   } else {
-    showAlert(`${resp.okCount} 个成功，${resp.failCount} 个仍然失败`);
+    showAlert({
+      title: '重试完成，但仍有失败项',
+      meta: `成功 ${resp.okCount} 个 · 仍失败 ${resp.failCount} 个`,
+      action: 'verify',
+      steps: [`建议片刻后再点击「${PRIMARY_RETRY_LABEL}」`]
+    });
   }
 }
 
@@ -1187,7 +1328,7 @@ $confirmOk.addEventListener('click', async () => {
 
   if (!resp || resp.ok === false) {
     hideProgress();
-    showAlert((resp && resp.error) || '取关失败，请重试');
+    showAlert((resp && (resp.notice || resp.error)) || '取关失败，请重试');
     return;
   }
 
@@ -1205,17 +1346,35 @@ $confirmOk.addEventListener('click', async () => {
   if (resp.failed.length === 0) {
     showNotice(`已成功取关 ${resp.succeeded.length} 个 UP 主`);
   } else if (resp.riskHit !== null && resp.riskHit !== undefined) {
-    // 风控拦截是整个 IP 被限，重试也只会失败，给出等待与人工验证的指引
-    showAlert(
-      `取关被 B 站风控拦截：成功 ${resp.succeeded.length} 个，失败 ${resp.failed.length} 个。已停止本批剩余操作，避免继续请求加深封禁\n\n` +
-      `服务器返回：\n${formatUnfollowErrors(resp.failed)}\n\n` +
-      (resp.notice || '请等待冷却结束后再试；期间可在 www.bilibili.com 上手动取关一个 UP 主，完成 B 站可能要求的人工验证')
-    );
+    // 风控拦截：后台给结构化步骤（验证、恢复查询、再取关）
+    if (resp.notice && typeof resp.notice === 'object') {
+      // 失败原因与错误码留在「请求诊断」里，提示条只讲清现状与下一步；
+      // 若需人工验证，把被风控拦下的那个对象（resp.failed[0]）告诉提示条，用于生成直达其动态页的验证链接
+      const firstFailed = Array.isArray(resp.failed) && resp.failed.length ? resp.failed[0] : null;
+      showAlert({ ...resp.notice, ...(firstFailed && firstFailed.mid !== undefined ? { verifyMid: firstFailed.mid } : {}) });
+    } else {
+      // 旧版后台只回纯文本时也按同样的分步样式展示（正常不会走到这里）
+      const firstFailed = Array.isArray(resp.failed) && resp.failed.length ? resp.failed[0] : null;
+      showAlert({
+        title: '取关被 B 站风控拦截',
+        action: 'verify',
+        ...(firstFailed && firstFailed.mid !== undefined ? { verifyMid: firstFailed.mid } : {}),
+        steps: [
+          '建议片刻后再点右上角「刷新」恢复查询',
+          '查询恢复后再点「批量取关」'
+        ]
+      });
+    }
   } else {
-    showAlert(
-      `取关完成：成功 ${resp.succeeded.length} 个，失败 ${resp.failed.length} 个。失败的项已保留勾选，可再次点击「批量取关」重试\n\n` +
-      `服务器返回：\n${formatUnfollowErrors(resp.failed)}`
-    );
+    showAlert({
+      title: '取关完成，但有几项失败',
+      meta: `成功 ${resp.succeeded.length} 个 · 失败 ${resp.failed.length} 个`,
+      steps: [
+        '失败项已保留勾选',
+        '核对名单后点「批量取关」重试'
+      ],
+      hint: `失败原因：${formatUnfollowErrors(resp.failed).split('\n').filter(Boolean).map((line) => line.replace(/^·\s*/, '')).join('；')}`
+    });
   }
 });
 
